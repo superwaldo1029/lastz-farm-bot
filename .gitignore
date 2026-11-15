@@ -8,3 +8,7 @@ __pycache__/
 snap-*.png
 debug/
 logs/
+
+# Truck scout results and bot state (pause handshake, pid)
+results/
+state/

@@ -14,7 +14,18 @@ thresholds:
   idle_squad: 0.72
   shield_24h_label: 0.95      # the 8h label scores 0.88 against it - keep strict
   shield_use: 0.90            # 'Purchase & Use' (gems) scores 0.36
+  share_to_friends: 0.90      # 1.00 on the share list; a chat header saying "Friends" scores 0.79
+  share_confirm_friends: 0.93 # 1.00 on the confirm dialog; the chat header scores 0.87
   shield_inactive: 0.90
+  shield_activated: 0.90      # 1.00 on an active shield; 'Inactive' in the same spot scores 0.63
+  shield_purchase: 0.90       # 'Purchase & Use' (diamonds) - only emergency-shield.sh ever looks for it; 'Use' scores 0.25
+  share_to_trucks: 0.90
+  share_to_bounties: 0.90
+  tab_danger_lurks: 0.70      # cut from the selected (orange) tab; other tabs' names score <0.45
+  share_confirm_bounties: 0.93
+  bounty_title: 0.90
+  bounty_gold_book: 0.88
+  share_confirm_trucks: 0.93    # checked only where the dialog's chat name sits (its "...'s S Truck" line scores ~0.87)
   back_arrow: 0.90            # dimmed arrow behind popups scores ~0.79
   collect_exp: 0.80           # all 3 EXP bubbles 0.95+, anything else <0.68
   collect_zent: 0.78          # Z coin bubbles 0.84+, anything else <0.54
@@ -22,7 +33,11 @@ thresholds:
   collect_fuel: 0.85          # red fuel can 1.00, anything else <0.57
   collect_wood: 0.85          # log bubbles 0.96+, anything else <0.73
   collect_silver: 0.88        # silver coin stacks 0.93+
-  explore_chest: 0.92         # chest 1.00; the crossed-swords battle icon in the same spot scores 0.78            # "zZ" scores 0.83-1.00 when idle, <0.6 otherwise
+  explore_chest: 0.92         # chest 1.00; the crossed-swords battle icon in the same spot scores 0.78
+  anr_wait: 0.90              # 1.00 on the box; best score anywhere else 0.36
+  update_start_game: 0.90     # 1.00 on the box; best score anywhere else 0.41
+  promo_close: 0.90           # 1.00 on a promo; smaller popup X buttons score 0.85, the update box's X 0.65
+  help_hands: 0.85            # 1.00 on the world map; best score anywhere else 0.32
 
 # One entry per BlueStacks instance (one farm account each).
 devices:
@@ -33,7 +48,6 @@ devices:
   #   serial: 127.0.0.1:5565
   #   max_marches: 3
   #   resources: [wood, food]          # zent is also captured: add it here to rotate it in
-shuffle_resources: false         # strict order: wood, food, wood, food...
 
 # Resource types to rotate through. Each needs templates/resource_<type>.png
 # Captured: wood (Lumberyard), food (Farmland), zent (Mining Zone).
@@ -45,19 +59,30 @@ default_wait: [0.8, 1.6]
 default_timeout: 6
 between_marches: [2, 6]
 cycle_minutes: [25, 45]
+loop_seconds: [20, 40]        # how often the bot looks for something due (routines, jobs, fixed times)
+# debug_keep_days: 7          # uncomment: delete the bot's own debug/ screenshots older than this
 
 # Weekly windows (local Mac time) with NO gather marches. Routines still run.
+# Weekly schedules run on UTC (game server time) so DST changes can't shift them.
+# Reset = 02:00 UTC  (8:00 pm CST in winter, 9:00 pm CDT in summer).
+schedule_tz: UTC
+
 no_gather_windows:
   - name: Enemy Buster
-    start: Fri 20:30
-    end: Sat 21:00
+    start: Sat 01:45          # 15 min before reset (7:45 pm CST)
+    end: Sun 02:00            # next reset
 # active_hours: [7, 23]       # runs 24/7; uncomment to give it a sleep window
 
 # --- Safety -------------------------------------------------------------------
 free_march_template: idle_squad   # only send a march if a sleeping (idle) squad is showing
 home_template: home_map           # "Headquarters" button = we're on the world map
 reset_back_presses: 6             # max Android back presses while recovering
-reset_taps: [world_button]        # in the city, tap World instead of pressing back
+# Tapped when seen while recovering, in this order (back does nothing on any of them):
+#   anr_wait           Android's "... isn't responding" box -> Wait
+#   update_start_game  "A new version detected" on the loading screen -> Start Game (never Google Play)
+#   promo_close        red X under a full-screen login promo
+#   world_button       in the city, tap World
+reset_taps: [anr_wait, update_start_game, promo_close, world_button]
 exit_cancel_template: exit_cancel     # "Exit the game?" -> Cancel (never Confirm)
 exit_cancel_region: [0.50, 0.53, 0.86, 0.63]   # only look where Cancel sits (right button)
 loading_template: loading_logo        # Last Z loading screen: wait, don't press back
@@ -69,6 +94,10 @@ restart_game_if_stuck: true           # force-restart Last Z if recovery can't r
 # --- The march flow (matches the real screens, wood captured 10/26) -----------
 gather_sequence:
   - find: search_button           # magnifying glass, bottom-left of the world map
+  - ensure: search_go             # the search panel really opened (a tap is sometimes swallowed): if not,
+    timeout: 5                    # tap the magnifier once more - and never swipe around on the bare map
+    fix:
+      - {press: search_button, times: 1}
   - find: resource_{resource}     # carousel tab, e.g. "Lumberyard"
     scroll_if_missing:            # swipe the carousel if the tab is off-screen
       swipe: [0.85, 0.67, 0.15, 0.67]
@@ -84,11 +113,27 @@ gather_sequence:
     wait: [1.0, 1.8]
   - find: gather_button
     timeout: 8
-  - find: march_button            # deploy panel, first idle squad preselected
+  - pick_squad:                   # use the LAST 2 formations: 3 if it's idle, else 2 (snap-172309/172315)
+      use: [3, 2]
+      slots: [[1003, 995], [1002, 1105], [1000, 1205]]   # formation 1/2/3 in the March panel's squad column
+      queue_slots: [[1000, 980], [1000, 1090], [1000, 1200]]   # the same 3 in the world map's march queue:
+                                                         # checked first, so busy squads cost one screenshot
+    wait: [0.6, 1.0]
+  - find: march_button            # deploy panel
     wait: [1.5, 2.5]
 
-# --- Timed routines (run after the gather marches when due) -------------------
+# --- Timed routines (run when due; the bot checks every loop_seconds) -----------
 routines:
+  alliance_help:                  # the handshake button left of Alliance: helps every ally (healing, builds...)
+    every_minutes: [3, 6]
+    quiet: true                   # only logged with -v
+    steps:
+      - find: help_hands
+        region: [0.74, 0.70, 0.90, 0.80]
+        optional: true            # not showing = nobody needs help
+        timeout: 0
+        wait: [0.8, 1.2]
+
   donate_tech:
     every_minutes: [100, 130]
     retry_minutes: 20
@@ -180,8 +225,8 @@ routines:
         wait: [2.0, 3.0]
 
   recall_troops:                  # Enemy Buster: bring every gathering squad home
-    at: ["Fri 20:30"]             # local Mac time; fires within ~40 s of this
-    at_window_minutes: 15         # keeps retrying until 20:45 if something goes wrong
+    at: ["Sat 01:45"]             # UTC = 15 min before reset (7:45 pm CST)
+    at_window_minutes: 30         # keeps retrying for 30 min
     loop_while: squad_gathering   # repeat while any squad in the queue shows the green pickaxe
     loop_region: [0.86, 0.45, 1.00, 0.72]
     max_loops: 4
@@ -202,9 +247,9 @@ routines:
         timeout: 5
         wait: [1.5, 2.5]
 
-  shield_24h:                     # Enemy Buster: 24h Peace Shield, Fri 21:00 sharp
-    at: ["Fri 21:00"]
-    at_window_minutes: 15
+  shield_24h:                     # Enemy Buster: 24h Peace Shield just before reset
+    at: ["Sat 01:56"]             # UTC: start navigating 4.5 min early (7:56 pm CST)
+    at_window_minutes: 4          # only start in 01:56-01:59, so it can always reach the hold
     steps:
       - find: home_map            # into the city...
         wait: [2.0, 3.0]
@@ -218,7 +263,289 @@ routines:
         wait: [1.5, 2.2]
       - ensure: shield_inactive   # STOP if a shield is already up (never stack/waste one)
       - ensure: shield_24h_label  # STOP unless the 24h row is where we expect it
+      - wait_until: "02:00:30"    # UTC = 8:00:30 pm CST - hold here with the popup open
+      - ensure: shield_inactive   # re-check right before tapping
       - find: shield_use          # blue "Use" in the 24h row ONLY (gem purchase never matches)
         region: [0.63, 0.66, 0.86, 0.73]
         wait: [2.0, 3.0]
 
+
+  auto_team_up:                   # turn on Auto Team-Up (lasts 12 h; Activate also renews it) (snaps 1722xx)
+    every_minutes: [660, 700]
+    retry_minutes: 20
+    steps:
+      - find: event_center        # "Event Center" label, top-right of the world map
+        wait: [2.0, 3.0]
+      - find: tab_danger_lurks    # bottom tab bar - swipe it until "Danger Lurks" shows
+        region: [0.0, 0.88, 1.0, 1.0]
+        scroll_if_missing:
+          swipe: [0.85, 0.955, 0.25, 0.955]
+          tries: 5
+        wait: [1.5, 2.2]
+      - find: team_up_button      # green "Auto Team-Up"
+        wait: [1.2, 1.8]
+      - find: team_up_activate    # yellow "Activate" (also renews it when it's already on)
+        region: [0.50, 0.75, 0.85, 0.85]
+        wait: [1.2, 1.8]
+      - find: team_up_close       # X on the Auto Team-Up box
+        wait: [0.8, 1.2]
+      - find: back_arrow          # events screen -> world map (the cycle also recovers to the map)
+        optional: true
+        timeout: 3
+
+# --- Jobs: the other tools, run by the farm bot itself ---------------------------
+# Each is one of the scripts in this folder, started when due (one at a time, between marches and
+# routines) and stopped if it runs past max_minutes. Nothing else needs scheduling.
+jobs:
+  truck_hunt:                     # Others' Trucks + Refresh until 1000 different trucks were seen (~6 min)
+    every_minutes: [40, 50]       # was twice a day
+    retry_minutes: 10
+    max_minutes: 35
+    run: [truck_hunt.py]
+  bounty_follow:                  # share upcoming bounties the moment they finish (exits at once if none is due)
+    every_minutes: [4, 6]
+    retry_minutes: 5
+    max_minutes: 8
+    quiet: true
+    run: [bounty_census.py, --follow, 5]
+  bounty_census:                  # sweep the next 4 servers of bounty_census.servers; finds the upcoming ones
+    every_minutes: [50, 70]
+    retry_minutes: 15
+    max_minutes: 40
+    run: [bounty_census.py, --batch, 4]
+
+# --- Gold-truck scout (truck_scout.py) ----------------------------------------
+# Pauses the farm bot, jumps to another server, pinches out to the truck zoom level,
+# sweeps the map edge to edge, opens every truck, and shares S (gold) trucks carrying
+# gold fragments with share_to_name. Never taps Plunder.
+truck_scout:
+  device: farm1                   # which instance to use (name or serial from devices:)
+  pause_wait_minutes: 10          # how long to wait for the farm bot to finish its current task
+  share_to_name: (ReD)WaldoBigBish   # for messages only; the share row is templates/share_to_waldo.png
+
+  # World map -> another server: Search -> '#' box -> number -> OK -> magnifier
+  jump:
+    search_template: search_button    # magnifier, bottom-left of the world map
+    server_box: [332, 262]            # centre of the '#' box (measured on snap-141939)
+    server_box_size: [150, 40]
+    clear: 5                          # backspaces before typing
+    go_template: coord_go             # blue magnifier next to Y
+    go_region: [0.70, 0.08, 0.90, 0.19]
+    x_box: 531                        # centre of the X box (same row as '#')
+    y_box: 730                        # centre of the Y box
+    after_wait: [3.0, 4.0]
+
+  # Truck zoom level = the first one with "Rules" top-right (one more pinch shrinks
+  # trucks; two more is the dot map, where trucks aren't drawn).
+  zoom:
+    marker: zoomed_out_rules
+    pinch_spread: [0.30, 0.18]    # small pinches, checked after each one
+    max_pinches: 8
+    extra_pinches: 0
+
+  # Trucks are found by colour. They're gold, but the map is tinted by time of day: at night
+  # they look olive on teal ground, by day bright gold on yellow-green ground. The scout
+  # measures the ground on each screen and keeps gold blobs that stand out from it.
+  truck_color:
+    hsv_lo: [15, 90, 90]
+    hsv_hi: [50, 255, 255]
+    min_hue_gap_px: 8             # pixel must differ from the ground's hue by this much
+    night_hue_gap: 30             # blob kept if its hue is this far from the ground ...
+    day_sat_gap: 45               # ... or it's this much more saturated than the ground
+    min_median_value: 105         # rocks/smoke are darker
+    max_median_hue: 58            # the state border glows teal-yellow (~70)
+    merge_px: 15                  # joins cab + trailer into one blob
+    min_area: 120
+    max_area: 1500                # a truck is 400-1100 px at truck zoom; name badges ~2600
+    max_size: 150
+  hud_mask:                       # never look for (or tap) trucks under the HUD
+    - [0.00, 0.00, 1.00, 0.035]   # status bar
+    - [0.00, 0.00, 0.30, 0.31]    # State / Resources legend
+    - [0.75, 0.00, 1.00, 0.17]    # minimap + Rules
+    - [0.00, 0.095, 1.00, 0.135]  # orange event banner ("... captured a Small Town")
+    - [0.00, 0.87, 0.22, 1.00]    # Alliance TP
+    - [0.78, 0.87, 1.00, 1.00]    # Headquarters
+    - [0.00, 0.93, 1.00, 1.00]    # bottom edge
+    - [0.00, 0.00, 0.03, 1.00]    # left edge
+    - [0.97, 0.00, 1.00, 1.00]    # right edge
+  minimap_region: [0.78, 0.01, 0.985, 0.128]   # the whole minimap
+  minimap_state: [887, 65, 1020, 200]          # the state's outline inside it (screen px)
+  same_truck_px: 70
+  max_misses_per_view: 3          # taps that don't open a truck before moving to the next stop
+  any_popup_threshold: 0.55       # share icon this similar = some popup is open (creep popups ~0.6-0.8)
+  max_trucks_per_view: 15
+
+  # Sweep: tap a grid of points on the minimap (each tap jumps the camera there).
+  sweep:
+    region: [0, 0, 1, 1]          # part of the state: x1, y1, x2, y2 as fractions (0-1)
+    cover: 0.9                    # step = 90% of a screen, so neighbouring stops overlap a bit
+    px_per_minimap_px: 265        # fallback if the start-of-run measurement fails
+    min_response: 0.15            # how clean a calibration measurement must be to trust it
+    settle: [1.6, 2.0]            # after a minimap tap, before the first look
+    second_look: [1.3, 1.7]       # trucks load late: an empty stop gets one more look
+    max_views: 4000
+
+  # Truck popup
+  popup_template: truck_share         # share icon: on every truck popup
+  s_title_template: truck_s_badge     # gold "S" at the start of the title (any truck name)
+  require_s_truck: true               # false = share any truck carrying gold frags
+  save_every_truck: true              # small preview of every truck opened -> results/<run>/trucks/
+  gold_frag_template: truck_gold_frag # gold S puzzle piece (without its count, so x1, x2... all match)
+  owner_offset: [240, 80, 590, 125]   # owner name, relative to the S title (dedup)
+  close_tap: [0.5, 0.80]              # last resort: empty ground (zooms in; the scout zooms back out)
+
+  share_steps:
+    - find: truck_share           # share icon on the truck popup
+      wait: [1.2, 1.8]
+    - find: share_to_waldo        # "(ReD)WaldoBigBish" row ...
+      offset: [326, -2]           # ... tap the blue share button at its right
+      spread: 0.05
+      scroll_if_missing:
+        swipe: [0.5, 0.72, 0.5, 0.45]
+        tries: 3
+      wait: [1.2, 1.8]
+    - ensure: share_confirm_waldo # STOP unless the confirm dialog names WaldoBigBish
+    - find: share_confirm_button  # yellow Share
+      wait: [1.5, 2.2]
+    - find: share_close           # close the share list if it's still open
+      optional: true
+      timeout: 2
+      wait: [1.0, 1.5]
+
+  share_steps_friends:            # same, to the "Friends" group chat
+    - find: truck_share
+      wait: [1.2, 1.8]
+    - find: share_to_friends      # "Friends" row (snap-212256) ...
+      offset: [417, -1]           # ... tap the blue share button at its right
+      spread: 0.05
+      scroll_if_missing:
+        swipe: [0.5, 0.72, 0.5, 0.45]
+        tries: 4
+      wait: [1.2, 1.8]
+    - ensure: share_confirm_friends   # STOP unless the confirm dialog names Friends (snap-212302)
+    - find: share_confirm_button
+      wait: [1.5, 2.2]
+    - find: share_close
+      optional: true
+      timeout: 2
+      wait: [1.0, 1.5]
+
+  share_steps_trucks:             # to the "Trucks" group chat (snap-184013 / snap-184018)
+    - find: truck_share
+      wait: [1.2, 1.8]
+    - find: share_to_trucks       # "Trucks" row (the list puts recent chats first, so it moves) ...
+      region: [0.15, 0.25, 0.70, 0.82]
+      offset: [425, -2]           # ... tap the blue share button at its right
+      spread: 0.05
+      scroll_if_missing:
+        swipe: [0.5, 0.72, 0.5, 0.45]
+        tries: 4
+      wait: [1.2, 1.8]
+    - ensure: share_confirm_trucks    # STOP unless the confirm dialog names Trucks
+      region: [0.35, 0.455, 0.65, 0.50]
+    - find: share_confirm_button
+      wait: [1.5, 2.2]
+    - find: share_close
+      optional: true
+      timeout: 2
+      wait: [1.0, 1.5]
+
+  share_steps_bounties:           # bounty popup -> "Bounties" group chat (templates from snaps, see bounty_census)
+    - find: truck_share           # the share icon is the same on every map popup
+      wait: [1.0, 1.4]
+    - find: share_to_bounties
+      region: [0.15, 0.25, 0.70, 0.82]
+      offset: [411, -1]           # blue share button right of "Bounties" (snap-192439)
+      spread: 0.05
+      scroll_if_missing:
+        swipe: [0.5, 0.72, 0.5, 0.45]
+        tries: 4
+      wait: [1.0, 1.4]
+    - ensure: share_confirm_bounties  # STOP unless the confirm dialog names Bounties
+      region: [0.35, 0.455, 0.65, 0.50]
+    - find: share_confirm_button
+      wait: [1.2, 1.6]
+    - find: share_close
+      optional: true
+      timeout: 2
+      wait: [0.8, 1.2]
+
+# --- Truck watcher (truck_watch.py) --------------------------------------------
+# Reads the truck lists the game server sends when Others' Trucks is refreshed
+# (passive capture of the game's own connection; nothing is sent or changed).
+truck_watch:
+  game_port: 8497                     # Last Z game server port (seen 2026-11-02)
+  truck_button_template: truck_button # truck icon, left side of the world map
+  refresh_button: [0.928, 0.053]      # dice "Refresh", top-right of Others' Trucks
+
+# --- Truck census (truck_census.py) --------------------------------------------
+# Jump to a server, zoom to the truck level, tap a grid on the minimap and read
+# the map data the server sends: every truck with cargo and live position.
+truck_census:
+  grid: 6                         # 6 x 6 = 36 minimap stops (~2 min); each view covers ~200+ tiles
+  wait_per_stop: [2.2, 2.8]       # seconds for the map data to arrive after each tap
+  message: true                   # message each qualifying truck's live coordinates (below)
+  message_to:                     # fill in one or more; empty = Mac notification only
+    discord_webhook: ""           # set in state/secrets.yaml (git-ignored), not here
+    ntfy_topic: ""                # ntfy app: subscribe to this topic (pick something unguessable)
+    imessage_to: ""               # e.g. +15551234567 (sent from this Mac's Messages app)
+  message_max_plundered: 1        # only trucks plundered 0 or 1 times (less than 2)
+  message_rules:                  # which trucks get messaged ('to' is just a label in the message)
+    - {min_frags: 3, to: "3+ frags"}
+    - {min_frags: 2, max_frags: 2, to: "2 frags"}
+  share: false                    # in-game sharing (share_rules) - off: messages are faster
+  share_rules:                    # gold S frag count -> who gets it (steps = list under truck_scout)
+    - {min_frags: 3, to: "(ReD)WaldoBigBish", steps: share_steps}
+    - {min_frags: 2, max_frags: 2, to: "Friends group chat", steps: share_steps_friends}
+  # iface: en0                    # network interface (default: the Mac's default route)
+
+# --- Bounty census (bounty_census.py) -----------------------------------------
+# Bounties are map points sent with the map data at the truck zoom level. Their task id ->
+# rewards comes from the game's own table (tools/bounty_table.json; rebuild after a game
+# update with tools/extract_gamedata.py).
+bounty_census:
+  servers: "389-415,!397"         # ranges, single servers, !N to skip
+  # only_tasks: [1103001]         # (old rule: orange level 6 only)
+  min_gold_books: 15              # ...and 15+ Orange Skill Books: 600401 (12/15), 600501 + 1103001 (15/18), season 7xxxxx
+  finished_only: true             # only finished missions show on the map (and can be plundered)
+  max_finished_minutes: 10        # ...finished no longer ago than this (older ones are collected or plundered out)
+  max_plundered: 1                # ...and plundered at most this many times (the game's limit is 3)
+  show_upcoming: 5                # log the next few qualifying bounties that are still running
+  follow_grace_seconds: 20        # follow-up: jump there this long after a bounty finishes
+  follow_batch_minutes: 2         # ...and wait for any that finish within this many minutes
+  follow_stale_minutes: 3         # don't chase ones that finished longer ago
+  min_boxes: 12                   # 12+ Bounty Mission Chests...
+  need_gold_books: true           # ...and gold books
+  share: true
+  share_to: "Bounties group chat"
+  steps: share_steps_bounties     # under truck_scout
+  title_template: bounty_title    # "Receive Supplies" on the bounty popup
+  gold_book_template: bounty_gold_book
+  coarse_step: 3                  # first pass visits every 3rd view, then fills in around players (2 = thorough, slower)
+  view_tiles: [64, 128]           # map tiles per stop (one view is ~70 x 140)
+  view_half: [35, 70]
+  stop_timeout: 2.5               # give up on a stop if no map data arrives
+  after_view: 0.15
+  max_minutes_per_server: 4
+  world_size: 1000
+
+# --- Truck hunter (truck_hunt.py) ----------------------------------------------
+# Others' Trucks + Refresh. The network tells it which trucks qualify; it then taps
+# gold/purple trucks on the road until a card shows the same grade and frag count,
+# and presses the card's Share. Share targets/rules come from truck_census.share_rules.
+truck_hunt:
+  trucks: 1000                    # stop after this many different trucks
+  minutes: 30                     # time limit for one hunt
+  every: [0.5, 0.9]               # pause between refreshes (seconds)
+  road_wait: [0.6, 0.8]           # after a refresh with a wanted truck, before tapping the road
+  share_wait: [0.5, 0.7]          # between share taps (each step still waits for its button)
+  poll: [0.25, 0.4]               # how often to re-check the screen while waiting for a button
+  card_wait: [0.5, 0.7]           # wait after tapping a truck before reading its card
+  card_slots: 5                   # cargo icons visible on a truck card (more frags than this scroll off)
+  max_plundered: 1                # only trucks plundered 0 or 1 times
+  max_taps: 10                    # truck taps per refresh while looking for a wanted truck
+  refresh_template: trucks_refresh
+  truck_button_template: truck_button
+  empty_road_tap: [0.52, 0.115]   # closes an open truck card (empty road under the banner)
+  rules:                          # gold S frags -> where it's shared (census keeps its own share_rules)
+    - {min_frags: 3, to: "Trucks group chat", steps: share_steps_trucks}

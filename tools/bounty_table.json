@@ -1,0 +1,1201 @@
+{
+"_source": "aps_dispatch_tasks (Last Z data table, game version in datatable manifest)",
+"_items": {
+"252006": "box",
+"230101": "gold book",
+"230111": "blueprint",
+"200394": "EXP"
+},
+"tasks": {
+"300101": {
+"level": 1,
+"icon": "paiqian_2",
+"pool": "task1_pool",
+"boxes": 1,
+"gold_books": 0,
+"rewards": {
+"252006": 1,
+"200394": 9300,
+"222015": 39400,
+"222010": 39400
+}
+},
+"300102": {
+"level": 1,
+"icon": "paiqian_2",
+"pool": "task1_pool",
+"boxes": 1,
+"gold_books": 0,
+"rewards": {
+"252006": 1,
+"230111": 3,
+"200394": 9300
+}
+},
+"300103": {
+"level": 1,
+"icon": "paiqian_2",
+"pool": "task1_pool",
+"boxes": 1,
+"gold_books": 0,
+"rewards": {
+"252006": 1,
+"230103": 3,
+"200394": 9300
+}
+},
+"300104": {
+"level": 1,
+"icon": "paiqian_2",
+"pool": "task1_pool",
+"boxes": 1,
+"gold_books": 0,
+"rewards": {
+"252006": 1,
+"230103": 3,
+"200394": 9300
+}
+},
+"300105": {
+"level": 1,
+"icon": "paiqian_2",
+"pool": "task1_pool",
+"boxes": 1,
+"gold_books": 0,
+"rewards": {
+"252006": 1,
+"200394": 13000,
+"222015": 56000,
+"222010": 56000
+}
+},
+"300106": {
+"level": 1,
+"icon": "paiqian_2",
+"pool": "task1_pool",
+"boxes": 1,
+"gold_books": 0,
+"rewards": {
+"252006": 1,
+"230103": 1,
+"200394": 13000
+}
+},
+"1103001": {
+"level": 6,
+"icon": "paiqian_5",
+"pool": "spe_task_pool",
+"boxes": 15,
+"gold_books": 18,
+"rewards": {
+"252006": 15,
+"230101": 18,
+"230111": 20,
+"200394": 1238300
+}
+},
+"300501": {
+"level": 5,
+"icon": "paiqian_2",
+"pool": "task1_pool",
+"boxes": 1,
+"gold_books": 0,
+"rewards": {
+"252006": 1,
+"200394": 123900,
+"222015": 97500,
+"222010": 97500
+}
+},
+"300502": {
+"level": 5,
+"icon": "paiqian_2",
+"pool": "task1_pool",
+"boxes": 1,
+"gold_books": 0,
+"rewards": {
+"252006": 1,
+"230111": 7,
+"200394": 123900
+}
+},
+"300503": {
+"level": 5,
+"icon": "paiqian_2",
+"pool": "task1_pool",
+"boxes": 1,
+"gold_books": 0,
+"rewards": {
+"252006": 1,
+"230103": 7,
+"200394": 123900
+}
+},
+"300504": {
+"level": 5,
+"icon": "paiqian_2",
+"pool": "task1_pool",
+"boxes": 1,
+"gold_books": 0,
+"rewards": {
+"252006": 1,
+"230103": 7,
+"200394": 123900
+}
+},
+"500403": {
+"level": 4,
+"icon": "paiqian_4",
+"pool": "task3_pool",
+"boxes": 5,
+"gold_books": 9,
+"rewards": {
+"252006": 5,
+"230101": 9,
+"200394": 306500
+}
+},
+"400201": {
+"level": 2,
+"icon": "paiqian_3",
+"pool": "task1_pool",
+"boxes": 1,
+"gold_books": 0,
+"rewards": {
+"252006": 1,
+"200394": 62500,
+"222015": 112000,
+"222010": 112000
+}
+},
+"400202": {
+"level": 2,
+"icon": "paiqian_3",
+"pool": "task1_pool",
+"boxes": 1,
+"gold_books": 0,
+"rewards": {
+"252006": 1,
+"230111": 10,
+"200394": 62500,
+"252004": 7
+}
+},
+"400203": {
+"level": 2,
+"icon": "paiqian_3",
+"pool": "task1_pool",
+"boxes": 1,
+"gold_books": 0,
+"rewards": {
+"252006": 1,
+"230102": 3,
+"200394": 62500
+}
+},
+"600102": {
+"level": 1,
+"icon": "paiqian_5",
+"pool": "spe_task_pool",
+"boxes": 4,
+"gold_books": 0,
+"rewards": {
+"252006": 4,
+"230111": 11,
+"200394": 172000
+}
+},
+"1101001": {
+"level": 6,
+"icon": "paiqian_3",
+"pool": "task1_pool",
+"boxes": 3,
+"gold_books": 0,
+"rewards": {
+"252006": 3,
+"200394": 247700,
+"222015": 195000,
+"222010": 195000
+}
+},
+"1101002": {
+"level": 6,
+"icon": "paiqian_3",
+"pool": "task1_pool",
+"boxes": 3,
+"gold_books": 0,
+"rewards": {
+"252006": 3,
+"230111": 14,
+"200394": 247700,
+"252004": 15
+}
+},
+"1101003": {
+"level": 6,
+"icon": "paiqian_3",
+"pool": "task1_pool",
+"boxes": 3,
+"gold_books": 0,
+"rewards": {
+"252006": 3,
+"230102": 6,
+"200394": 247700
+}
+},
+"1101004": {
+"level": 6,
+"icon": "paiqian_3",
+"pool": "task1_pool",
+"boxes": 3,
+"gold_books": 0,
+"rewards": {
+"252006": 3,
+"230102": 7,
+"200394": 247700
+}
+},
+"600501": {
+"level": 5,
+"icon": "paiqian_5",
+"pool": "spe_task_pool",
+"boxes": 15,
+"gold_books": 18,
+"rewards": {
+"252006": 15,
+"230101": 18,
+"230111": 20,
+"200394": 1238300
+}
+},
+"300401": {
+"level": 4,
+"icon": "paiqian_2",
+"pool": "task1_pool",
+"boxes": 1,
+"gold_books": 0,
+"rewards": {
+"252006": 1,
+"200394": 92000,
+"222015": 85100,
+"222010": 85100
+}
+},
+"300402": {
+"level": 4,
+"icon": "paiqian_2",
+"pool": "task1_pool",
+"boxes": 1,
+"gold_books": 0,
+"rewards": {
+"252006": 1,
+"230111": 6,
+"200394": 92000
+}
+},
+"300403": {
+"level": 4,
+"icon": "paiqian_2",
+"pool": "task1_pool",
+"boxes": 1,
+"gold_books": 0,
+"rewards": {
+"252006": 1,
+"230103": 6,
+"200394": 92000
+}
+},
+"300404": {
+"level": 4,
+"icon": "paiqian_2",
+"pool": "task1_pool",
+"boxes": 1,
+"gold_books": 0,
+"rewards": {
+"252006": 1,
+"230103": 6,
+"200394": 92000
+}
+},
+"500303": {
+"level": 3,
+"icon": "paiqian_4",
+"pool": "task3_pool",
+"boxes": 4,
+"gold_books": 7,
+"rewards": {
+"252006": 4,
+"230101": 7,
+"200394": 239100
+}
+},
+"400101": {
+"level": 1,
+"icon": "paiqian_3",
+"pool": "task1_pool",
+"boxes": 1,
+"gold_books": 0,
+"rewards": {
+"252006": 1,
+"200394": 18500,
+"222015": 78800,
+"222010": 78800
+}
+},
+"400102": {
+"level": 1,
+"icon": "paiqian_3",
+"pool": "task1_pool",
+"boxes": 1,
+"gold_books": 0,
+"rewards": {
+"252006": 1,
+"230111": 8,
+"200394": 18500,
+"252004": 5
+}
+},
+"400103": {
+"level": 1,
+"icon": "paiqian_3",
+"pool": "task1_pool",
+"boxes": 1,
+"gold_books": 0,
+"rewards": {
+"252006": 1,
+"230102": 2,
+"200394": 18500
+}
+},
+"400104": {
+"level": 1,
+"icon": "paiqian_3",
+"pool": "task1_pool",
+"boxes": 1,
+"gold_books": 0,
+"rewards": {
+"252006": 1,
+"230102": 3,
+"200394": 18500
+}
+},
+"400105": {
+"level": 1,
+"icon": "paiqian_3",
+"pool": "task1_pool",
+"boxes": 1,
+"gold_books": 0,
+"rewards": {
+"252006": 1,
+"230111": 5,
+"200394": 26000
+}
+},
+"400106": {
+"level": 1,
+"icon": "paiqian_3",
+"pool": "task1_pool",
+"boxes": 1,
+"gold_books": 0,
+"rewards": {
+"252006": 1,
+"200394": 26000,
+"252004": 7
+}
+},
+"1100004": {
+"level": 6,
+"icon": "paiqian_2",
+"pool": "task1_pool",
+"boxes": 2,
+"gold_books": 0,
+"rewards": {
+"252006": 2,
+"230103": 8,
+"200394": 123900
+}
+},
+"1300601": {
+"level": 6,
+"icon": "paiqian_4",
+"pool": "season_task_pool",
+"boxes": 21,
+"gold_books": 0,
+"rewards": {
+"252006": 21,
+"230111": 20,
+"200193": 6
+}
+},
+"1300501": {
+"level": 5,
+"icon": "paiqian_4",
+"pool": "season_task_pool",
+"boxes": 21,
+"gold_books": 0,
+"rewards": {
+"252006": 21,
+"230111": 20,
+"200193": 6
+}
+},
+"1300401": {
+"level": 4,
+"icon": "paiqian_4",
+"pool": "season_task_pool",
+"boxes": 17,
+"gold_books": 0,
+"rewards": {
+"252006": 17,
+"230111": 20,
+"200193": 5
+}
+},
+"1300301": {
+"level": 3,
+"icon": "paiqian_4",
+"pool": "season_task_pool",
+"boxes": 13,
+"gold_books": 0,
+"rewards": {
+"252006": 13,
+"230111": 20,
+"200193": 4
+}
+},
+"1300201": {
+"level": 2,
+"icon": "paiqian_4",
+"pool": "season_task_pool",
+"boxes": 8,
+"gold_books": 0,
+"rewards": {
+"252006": 8,
+"230111": 20,
+"200193": 3
+}
+},
+"400501": {
+"level": 5,
+"icon": "paiqian_3",
+"pool": "task1_pool",
+"boxes": 3,
+"gold_books": 0,
+"rewards": {
+"252006": 3,
+"200394": 247700,
+"222015": 195000,
+"222010": 195000
+}
+},
+"400502": {
+"level": 5,
+"icon": "paiqian_3",
+"pool": "task1_pool",
+"boxes": 3,
+"gold_books": 0,
+"rewards": {
+"252006": 3,
+"230111": 12,
+"200394": 247700,
+"252004": 15
+}
+},
+"400503": {
+"level": 5,
+"icon": "paiqian_3",
+"pool": "task1_pool",
+"boxes": 3,
+"gold_books": 0,
+"rewards": {
+"252006": 3,
+"230102": 6,
+"200394": 247700
+}
+},
+"300301": {
+"level": 3,
+"icon": "paiqian_2",
+"pool": "task1_pool",
+"boxes": 1,
+"gold_books": 0,
+"rewards": {
+"252006": 1,
+"200394": 71800,
+"222015": 72600,
+"222010": 72600
+}
+},
+"300302": {
+"level": 3,
+"icon": "paiqian_2",
+"pool": "task1_pool",
+"boxes": 1,
+"gold_books": 0,
+"rewards": {
+"252006": 1,
+"230111": 5,
+"200394": 71800
+}
+},
+"300303": {
+"level": 3,
+"icon": "paiqian_2",
+"pool": "task1_pool",
+"boxes": 1,
+"gold_books": 0,
+"rewards": {
+"252006": 1,
+"230103": 5,
+"200394": 71800
+}
+},
+"300304": {
+"level": 3,
+"icon": "paiqian_2",
+"pool": "task1_pool",
+"boxes": 1,
+"gold_books": 0,
+"rewards": {
+"252006": 1,
+"230103": 5,
+"200394": 71800
+}
+},
+"500203": {
+"level": 2,
+"icon": "paiqian_4",
+"pool": "task3_pool",
+"boxes": 3,
+"gold_books": 6,
+"rewards": {
+"252006": 3,
+"230101": 6,
+"200394": 104100
+}
+},
+"500204": {
+"level": 2,
+"icon": "paiqian_4",
+"pool": "task3_pool",
+"boxes": 3,
+"gold_books": 6,
+"rewards": {
+"252006": 3,
+"230101": 6,
+"200394": 104100
+}
+},
+"1300101": {
+"level": 1,
+"icon": "paiqian_4",
+"pool": "season_task_pool",
+"boxes": 4,
+"gold_books": 0,
+"rewards": {
+"252006": 4,
+"230111": 20,
+"200193": 2
+}
+},
+"1200001": {
+"level": 6,
+"icon": "paiqian_4",
+"pool": "season_task_pool",
+"boxes": 21,
+"gold_books": 25,
+"rewards": {
+"252006": 21,
+"230101": 25,
+"230111": 20
+}
+},
+"1102004": {
+"level": 6,
+"icon": "paiqian_4",
+"pool": "task3_pool",
+"boxes": 6,
+"gold_books": 14,
+"rewards": {
+"252006": 6,
+"230101": 14,
+"200394": 412800
+}
+},
+"1102003": {
+"level": 6,
+"icon": "paiqian_4",
+"pool": "task3_pool",
+"boxes": 6,
+"gold_books": 17,
+"rewards": {
+"252006": 6,
+"230101": 17,
+"200394": 412800
+}
+},
+"1102002": {
+"level": 6,
+"icon": "paiqian_4",
+"pool": "task3_pool",
+"boxes": 6,
+"gold_books": 0,
+"rewards": {
+"252006": 6,
+"230111": 25,
+"200394": 412800,
+"252004": 30
+}
+},
+"1102001": {
+"level": 6,
+"icon": "paiqian_4",
+"pool": "task3_pool",
+"boxes": 6,
+"gold_books": 0,
+"rewards": {
+"252006": 6,
+"200394": 412800,
+"222015": 324900,
+"222010": 324900
+}
+},
+"1100003": {
+"level": 6,
+"icon": "paiqian_2",
+"pool": "task1_pool",
+"boxes": 2,
+"gold_books": 0,
+"rewards": {
+"252006": 2,
+"230103": 8,
+"200394": 123900
+}
+},
+"1100002": {
+"level": 6,
+"icon": "paiqian_2",
+"pool": "task1_pool",
+"boxes": 2,
+"gold_books": 0,
+"rewards": {
+"252006": 2,
+"230111": 8,
+"200394": 123900
+}
+},
+"1100001": {
+"level": 6,
+"icon": "paiqian_2",
+"pool": "task1_pool",
+"boxes": 2,
+"gold_books": 0,
+"rewards": {
+"252006": 2,
+"200394": 123900,
+"222015": 97500,
+"222010": 97500
+}
+},
+"600201": {
+"level": 2,
+"icon": "paiqian_5",
+"pool": "spe_task_pool",
+"boxes": 6,
+"gold_books": 10,
+"rewards": {
+"252006": 6,
+"230101": 10,
+"230111": 20,
+"200394": 312300
+}
+},
+"700401": {
+"level": 4,
+"icon": "paiqianxiangzi2",
+"pool": "season_task_pool",
+"boxes": 17,
+"gold_books": 21,
+"rewards": {
+"252006": 17,
+"230101": 21,
+"230111": 20
+}
+},
+"700301": {
+"level": 3,
+"icon": "paiqianxiangzi2",
+"pool": "season_task_pool",
+"boxes": 13,
+"gold_books": 17,
+"rewards": {
+"252006": 13,
+"230101": 17,
+"230111": 20
+}
+},
+"700201": {
+"level": 2,
+"icon": "paiqianxiangzi2",
+"pool": "season_task_pool",
+"boxes": 8,
+"gold_books": 14,
+"rewards": {
+"252006": 8,
+"230101": 14,
+"230111": 20
+}
+},
+"700101": {
+"level": 1,
+"icon": "paiqianxiangzi2",
+"pool": "season_task_pool",
+"boxes": 4,
+"gold_books": 10,
+"rewards": {
+"252006": 4,
+"230101": 10,
+"230111": 20
+}
+},
+"1000001": {
+"level": 1,
+"icon": "paiqianxiangzi2",
+"pool": "task1_pool",
+"boxes": 15,
+"gold_books": 18,
+"rewards": {
+"252006": 15,
+"230101": 18,
+"230111": 20,
+"200394": 1238300
+}
+},
+"600401": {
+"level": 4,
+"icon": "paiqian_5",
+"pool": "spe_task_pool",
+"boxes": 12,
+"gold_books": 15,
+"rewards": {
+"252006": 12,
+"230101": 15,
+"230111": 20,
+"200394": 919400
+}
+},
+"600301": {
+"level": 3,
+"icon": "paiqian_5",
+"pool": "spe_task_pool",
+"boxes": 9,
+"gold_books": 12,
+"rewards": {
+"252006": 9,
+"230101": 12,
+"230111": 20,
+"200394": 717200
+}
+},
+"700501": {
+"level": 5,
+"icon": "paiqianxiangzi2",
+"pool": "season_task_pool",
+"boxes": 21,
+"gold_books": 25,
+"rewards": {
+"252006": 21,
+"230101": 25,
+"230111": 20
+}
+},
+"400401": {
+"level": 4,
+"icon": "paiqian_3",
+"pool": "task1_pool",
+"boxes": 2,
+"gold_books": 0,
+"rewards": {
+"252006": 2,
+"200394": 183900,
+"222015": 170100,
+"222010": 170100
+}
+},
+"400402": {
+"level": 4,
+"icon": "paiqian_3",
+"pool": "task1_pool",
+"boxes": 2,
+"gold_books": 0,
+"rewards": {
+"252006": 2,
+"230111": 10,
+"200394": 183900,
+"252004": 12
+}
+},
+"400403": {
+"level": 4,
+"icon": "paiqian_3",
+"pool": "task1_pool",
+"boxes": 2,
+"gold_books": 0,
+"rewards": {
+"252006": 2,
+"230102": 5,
+"200394": 183900
+}
+},
+"300201": {
+"level": 2,
+"icon": "paiqian_2",
+"pool": "task1_pool",
+"boxes": 1,
+"gold_books": 0,
+"rewards": {
+"252006": 1,
+"200394": 31300,
+"222015": 56000,
+"222010": 56000
+}
+},
+"300202": {
+"level": 2,
+"icon": "paiqian_2",
+"pool": "task1_pool",
+"boxes": 1,
+"gold_books": 0,
+"rewards": {
+"252006": 1,
+"230111": 4,
+"200394": 31300
+}
+},
+"300203": {
+"level": 2,
+"icon": "paiqian_2",
+"pool": "task1_pool",
+"boxes": 1,
+"gold_books": 0,
+"rewards": {
+"252006": 1,
+"230103": 4,
+"200394": 31300
+}
+},
+"300204": {
+"level": 2,
+"icon": "paiqian_2",
+"pool": "task1_pool",
+"boxes": 1,
+"gold_books": 0,
+"rewards": {
+"252006": 1,
+"230103": 4,
+"200394": 31300
+}
+},
+"500103": {
+"level": 1,
+"icon": "paiqian_4",
+"pool": "task3_pool",
+"boxes": 2,
+"gold_books": 4,
+"rewards": {
+"252006": 2,
+"230101": 4,
+"200394": 30800
+}
+},
+"500104": {
+"level": 1,
+"icon": "paiqian_4",
+"pool": "task3_pool",
+"boxes": 2,
+"gold_books": 4,
+"rewards": {
+"252006": 2,
+"230101": 4,
+"200394": 30800
+}
+},
+"600101": {
+"level": 1,
+"icon": "paiqian_5",
+"pool": "spe_task_pool",
+"boxes": 3,
+"gold_books": 7,
+"rewards": {
+"252006": 3,
+"230101": 7,
+"230111": 20,
+"200394": 92300
+}
+},
+"500504": {
+"level": 5,
+"icon": "paiqian_4",
+"pool": "task3_pool",
+"boxes": 6,
+"gold_books": 9,
+"rewards": {
+"252006": 6,
+"230101": 9,
+"200394": 412800
+}
+},
+"400304": {
+"level": 3,
+"icon": "paiqian_3",
+"pool": "task1_pool",
+"boxes": 2,
+"gold_books": 0,
+"rewards": {
+"252006": 2,
+"230102": 5,
+"200394": 143500
+}
+},
+"400404": {
+"level": 4,
+"icon": "paiqian_3",
+"pool": "task1_pool",
+"boxes": 2,
+"gold_books": 0,
+"rewards": {
+"252006": 2,
+"230102": 6,
+"200394": 183900
+}
+},
+"400504": {
+"level": 5,
+"icon": "paiqian_3",
+"pool": "task1_pool",
+"boxes": 3,
+"gold_books": 0,
+"rewards": {
+"252006": 3,
+"230102": 7,
+"200394": 247700
+}
+},
+"500404": {
+"level": 4,
+"icon": "paiqian_4",
+"pool": "task3_pool",
+"boxes": 5,
+"gold_books": 7,
+"rewards": {
+"252006": 5,
+"230101": 7,
+"200394": 306500
+}
+},
+"500402": {
+"level": 4,
+"icon": "paiqian_4",
+"pool": "task3_pool",
+"boxes": 5,
+"gold_books": 0,
+"rewards": {
+"252006": 5,
+"230111": 15,
+"200394": 306500,
+"252004": 25
+}
+},
+"500401": {
+"level": 4,
+"icon": "paiqian_4",
+"pool": "task3_pool",
+"boxes": 5,
+"gold_books": 0,
+"rewards": {
+"252006": 5,
+"200394": 306500,
+"222015": 283400,
+"222010": 283400
+}
+},
+"500304": {
+"level": 3,
+"icon": "paiqian_4",
+"pool": "task3_pool",
+"boxes": 4,
+"gold_books": 6,
+"rewards": {
+"252006": 4,
+"230101": 6,
+"200394": 239100
+}
+},
+"500302": {
+"level": 3,
+"icon": "paiqian_4",
+"pool": "task3_pool",
+"boxes": 4,
+"gold_books": 0,
+"rewards": {
+"252006": 4,
+"230111": 20,
+"200394": 239100,
+"252004": 20
+}
+},
+"500301": {
+"level": 3,
+"icon": "paiqian_4",
+"pool": "task3_pool",
+"boxes": 4,
+"gold_books": 0,
+"rewards": {
+"252006": 4,
+"200394": 239100,
+"222015": 242000,
+"222010": 242000
+}
+},
+"500202": {
+"level": 2,
+"icon": "paiqian_4",
+"pool": "task3_pool",
+"boxes": 3,
+"gold_books": 0,
+"rewards": {
+"252006": 3,
+"230111": 14,
+"200394": 104100,
+"252004": 15
+}
+},
+"500201": {
+"level": 2,
+"icon": "paiqian_4",
+"pool": "task3_pool",
+"boxes": 3,
+"gold_books": 0,
+"rewards": {
+"252006": 3,
+"200394": 104100,
+"222015": 186700,
+"222010": 186700
+}
+},
+"500102": {
+"level": 1,
+"icon": "paiqian_4",
+"pool": "task3_pool",
+"boxes": 2,
+"gold_books": 0,
+"rewards": {
+"252006": 2,
+"230111": 10,
+"200394": 30800,
+"252004": 10
+}
+},
+"500101": {
+"level": 1,
+"icon": "paiqian_4",
+"pool": "task3_pool",
+"boxes": 2,
+"gold_books": 0,
+"rewards": {
+"252006": 2,
+"200394": 30800,
+"222015": 131400,
+"222010": 131400
+}
+},
+"500501": {
+"level": 5,
+"icon": "paiqian_4",
+"pool": "task3_pool",
+"boxes": 6,
+"gold_books": 0,
+"rewards": {
+"252006": 6,
+"200394": 412800,
+"222015": 324900,
+"222010": 324900
+}
+},
+"500502": {
+"level": 5,
+"icon": "paiqian_4",
+"pool": "task3_pool",
+"boxes": 6,
+"gold_books": 0,
+"rewards": {
+"252006": 6,
+"230111": 20,
+"200394": 412800,
+"252004": 30
+}
+},
+"500503": {
+"level": 5,
+"icon": "paiqian_4",
+"pool": "task3_pool",
+"boxes": 6,
+"gold_books": 10,
+"rewards": {
+"252006": 6,
+"230101": 10,
+"200394": 412800
+}
+},
+"400301": {
+"level": 3,
+"icon": "paiqian_3",
+"pool": "task1_pool",
+"boxes": 2,
+"gold_books": 0,
+"rewards": {
+"252006": 2,
+"200394": 143500,
+"222015": 145200,
+"222010": 145200
+}
+},
+"400302": {
+"level": 3,
+"icon": "paiqian_3",
+"pool": "task1_pool",
+"boxes": 2,
+"gold_books": 0,
+"rewards": {
+"252006": 2,
+"230111": 15,
+"200394": 143500,
+"252004": 10
+}
+},
+"400303": {
+"level": 3,
+"icon": "paiqian_3",
+"pool": "task1_pool",
+"boxes": 2,
+"gold_books": 0,
+"rewards": {
+"252006": 2,
+"230102": 4,
+"200394": 143500
+}
+},
+"400204": {
+"level": 2,
+"icon": "paiqian_3",
+"pool": "task1_pool",
+"boxes": 1,
+"gold_books": 0,
+"rewards": {
+"252006": 1,
+"230102": 4,
+"200394": 62500
+}
+}
+}
+}

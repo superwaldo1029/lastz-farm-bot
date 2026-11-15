@@ -17,8 +17,11 @@ Commands:
 
 import argparse
 import datetime as dt
+import json
 import logging
+import os
 import random
+import signal
 import subprocess
 import sys
 import time
@@ -30,6 +33,17 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent
 log = logging.getLogger("farm")
+
+# Pause handshake with other tools (e.g. truck_scout.py) that need the emulator to themselves.
+# They create PAUSE_REQUEST; the run loop finishes what it's doing, writes PAUSE_ACK and waits
+# until the request is gone. A request older than PAUSE_MAX_HOURS is treated as abandoned.
+STATE_DIR = ROOT / "state"
+PAUSE_REQUEST = STATE_DIR / "pause.request"
+PAUSE_ACK = STATE_DIR / "paused.ack"
+FARM_PID = STATE_DIR / "farm.pid"
+DUE_FILE = STATE_DIR / "due.json"     # when each routine/job is next due (survives restarts)
+PAUSE_MAX_HOURS = 3
+JOB_NOTHING_TO_DO = 3                 # exit code a job tool uses for "nothing was due, game untouched"
 
 
 # --------------------------------------------------------------------------- #
@@ -168,7 +182,25 @@ class FarmBot:
         self.max_marches = device_cfg.get("max_marches", cfg.get("max_marches", 4))
         self.debug_dir = ROOT / "debug"
         self.rr = 0  # round-robin position in the resource list, kept between cycles
-        self.routine_due = {}  # routine name -> unix time it is next due (0 = run on first cycle)
+        self.routine_due = {}  # routine/job name -> unix time it is next due (0 = run now)
+        try:
+            self.routine_due = dict(json.loads(DUE_FILE.read_text()).get(self.name) or {})
+        except (OSError, ValueError, AttributeError):
+            pass
+
+    def set_due(self, name, minutes):
+        """Remember when a routine or job is next due, on disk too, so a restart doesn't re-run everything."""
+        self.routine_due[name] = time.time() + minutes * 60
+        try:
+            try:
+                everything = json.loads(DUE_FILE.read_text())
+            except (OSError, ValueError):
+                everything = {}
+            everything[self.name] = self.routine_due
+            STATE_DIR.mkdir(exist_ok=True)
+            DUE_FILE.write_text(json.dumps(everything))
+        except OSError as e:
+            log.warning("[%s] couldn't save %s: %s", self.name, DUE_FILE.name, e)
 
     # -- helpers ----------------------------------------------------------- #
     def wait_for(self, name, timeout, poll=(0.6, 1.1), region=None):
@@ -218,8 +250,10 @@ class FarmBot:
 
     def recover(self, allow_restart=True) -> bool:
         """Get back to the world map from wherever the game is. True if we got there.
-        Handles: the "Exit the game?" popup (taps Cancel, never Confirm), the loading
-        screen (waits, never presses back), the city (taps World), other popups (back).
+        Handles: the "Exit the game?" popup (taps Cancel, never Confirm), anything in
+        reset_taps (Android "isn't responding" -> Wait, "new version" -> Start Game, login
+        promo -> X, city -> World), the loading screen (waits, never presses back), other
+        popups (back).
         If all that fails, restarts the game once."""
         home = self.cfg.get("home_template")
         if not home:
@@ -228,8 +262,9 @@ class FarmBot:
         cancel_region = self.cfg.get("exit_cancel_region")
         loading = self.cfg.get("loading_template")
         loading_deadline = time.time() + self.cfg.get("loading_wait_seconds", 240)
-        backs = 0
+        backs = taps = 0
         max_backs = self.cfg.get("reset_back_presses", 6)
+        max_taps = self.cfg.get("reset_max_taps", 12)
         while True:
             screen = self.dev.screenshot()
             if self._seen(screen, home):
@@ -242,6 +277,21 @@ class FarmBot:
                 self.dev.tap(*jitter_point(*box))
                 human_sleep((1.5, 2.5))
                 continue
+            # Things only a tap gets past (back does nothing): Android's "isn't responding" box,
+            # the "new version" box on the loading screen, login promos, and the city's World button.
+            tapped = False
+            for t in (self.cfg.get("reset_taps", []) or []) if taps < max_taps else []:
+                tbox = self._seen(screen, t)
+                if tbox:
+                    if t != "world_button":
+                        log.info("[%s] recover: tapping %s", self.name, t)
+                    self.dev.tap(*jitter_point(*tbox))
+                    human_sleep((1.5, 2.5))
+                    taps += 1
+                    tapped = True
+                    break
+            if tapped:
+                continue
             if self._seen(screen, loading):
                 if time.time() < loading_deadline:
                     log.debug("[%s] recover: loading screen, waiting", self.name)
@@ -249,16 +299,6 @@ class FarmBot:
                     continue
                 log.warning("[%s] recover: stuck on loading screen", self.name)
                 break
-            tapped = False
-            for t in self.cfg.get("reset_taps", []) or []:
-                tbox = self._seen(screen, t)
-                if tbox:
-                    self.dev.tap(*jitter_point(*tbox))
-                    human_sleep((1.5, 2.5))
-                    tapped = True
-                    break
-            if tapped:
-                continue
             if backs >= max_backs:
                 break
             self.dev.back()
@@ -278,6 +318,18 @@ class FarmBot:
         """Back to the world map after a task (kept for compatibility)."""
         return self.recover()
 
+    def idle_formation(self, screen, ps, slots):
+        """First formation in pick_squad's `use` order showing the idle "zZ" badge at its slot, or None."""
+        idle_tpl = ps.get("idle_template", self.cfg.get("free_march_template", "idle_squad"))
+        H, W = screen.shape[:2]
+        for n in ps.get("use", [3, 2]):
+            if not 1 <= n <= len(slots):
+                continue
+            x, y = slots[n - 1]
+            if self._seen(screen[max(0, y - 90):min(H, y + 50), max(0, x - 90):min(W, x + 90)], idle_tpl):
+                return n
+        return None
+
     # -- one step from config ---------------------------------------------- #
     def do_step(self, step: dict, resource: str) -> str:
         """Returns 'ok', 'skipped', or 'fail'."""
@@ -288,6 +340,23 @@ class FarmBot:
                 return "skipped"
         wait_after = step.get("wait", self.cfg.get("default_wait", [0.8, 1.6]))
         timeout = step.get("timeout", self.cfg.get("default_timeout", 6))
+
+        if "pick_squad" in step:
+            # March panel: choose which formation goes out. Tries the formations in `use` order and
+            # taps the first one that's idle ("zZ"); fails (no march) if none of them is idle.
+            ps = step["pick_squad"]
+            slots = ps.get("slots", [[1003, 995], [1002, 1105], [1000, 1205]])
+            screen = self.dev.screenshot()
+            n = self.idle_formation(screen, ps, slots)
+            if n:
+                x, y = slots[n - 1]
+                self.dev.tap(*jitter_point(x - 30, y - 30, 60, 60, spread=0.3))
+                log.info("[%s] formation %d", self.name, n)
+                human_sleep(wait_after)
+                return "ok"
+            log.info("[%s] formations %s are all busy - not marching", self.name,
+                     "/".join(map(str, ps.get("use", [3, 2]))))
+            return "fail"
 
         if "find" in step:
             name = step["find"].replace("{resource}", resource)
@@ -320,7 +389,7 @@ class FarmBot:
                         a, b = ((x1, y1), (x2, y2)) if fwd else ((x2, y2), (x1, y1))
                         self.dev.drag(int(a[0] * w), int(a[1] * h), int(b[0] * w), int(b[1] * h))
                         human_sleep((0.8, 1.3))
-                        screen, box = self.wait_for(name, timeout=0)
+                        screen, box = self.wait_for(name, timeout=0, region=region)
                         if box:
                             break
                     if box:
@@ -339,9 +408,10 @@ class FarmBot:
                 self.save_debug(screen, f"missing-{name}")
                 return "fail"
             ox, oy = step.get("offset", [0, 0])  # tap relative to the match, e.g. a badge's parent icon
+            spread = step.get("spread", 0.3)       # how far taps wander from the centre (fraction of the match)
 
             def tap_box(b):
-                px, py = jitter_point(*b)
+                px, py = jitter_point(*b, spread=spread)
                 self.dev.tap(px + ox, py + oy)
 
             tap_box(box)
@@ -356,7 +426,8 @@ class FarmBot:
         elif "ensure" in step:
             # Make sure a state is showing (e.g. "Lv.6"); if not, run the fix taps and re-check.
             target = step["ensure"].replace("{resource}", resource)
-            screen, box = self.wait_for(target, timeout=1.5)
+            region = step.get("region")
+            screen, box = self.wait_for(target, timeout=step.get("timeout", 1.5), region=region)
             if not box:
                 for fix in step.get("fix", []):
                     screen, btn = self.wait_for(fix["press"], timeout=3)
@@ -366,7 +437,7 @@ class FarmBot:
                     for _ in range(fix.get("times", 1)):
                         self.dev.tap(*jitter_point(*btn))
                         human_sleep((0.25, 0.55))
-                screen, box = self.wait_for(target, timeout=2)
+                screen, box = self.wait_for(target, timeout=2, region=region)
                 if not box:
                     self.save_debug(screen, f"not-{target}")
                     return "fail"
@@ -379,6 +450,22 @@ class FarmBot:
             x = int(w * fx + random.uniform(-w * 0.015, w * 0.015))
             y = int(h * fy + random.uniform(-h * 0.015, h * 0.015))
             self.dev.tap(x, y)
+
+        elif "wait_until" in step:  # "HH:MM:SS" in schedule time (UTC if schedule_tz: UTC)
+            hh, mm, ss = (int(x) for x in str(step["wait_until"]).split(":"))
+            now = sched_now(self.cfg)
+            target = now.replace(hour=hh, minute=mm, second=ss, microsecond=0)
+            secs = (target - now).total_seconds()
+            if secs < -12 * 3600:
+                secs += 86400
+            if secs > 0:
+                log.info("[%s] holding until %s (%.0f s)", self.name, step["wait_until"], secs)
+                while True:  # sleep in chunks, finish with a precise short sleep
+                    secs = (target - sched_now(self.cfg)).total_seconds()
+                    if secs <= 0:
+                        break
+                    time.sleep(min(secs, 5))
+            return "ok"
 
         elif "drag" in step:  # scroll the view: [x1, y1, x2, y2] as screen fractions
             screen = self.dev.screenshot()
@@ -403,9 +490,15 @@ class FarmBot:
     def send_march(self, resource: str) -> bool:
         free_tpl = self.cfg.get("free_march_template")
         if free_tpl:
-            _, box = self.wait_for(free_tpl, timeout=2)
+            screen, box = self.wait_for(free_tpl, timeout=2)
             if not box:
                 log.info("[%s] no idle squads", self.name)
+                return False
+            # The march queue on the world map shows the same "zZ" badges as the March panel:
+            # if none of the formations we're allowed to send is idle, don't start the flow at all.
+            ps = next((s["pick_squad"] for s in self.cfg["gather_sequence"] if "pick_squad" in s), None)
+            if ps and ps.get("queue_slots") and not self.idle_formation(screen, ps, ps["queue_slots"]):
+                log.info("[%s] formations %s are busy", self.name, "/".join(map(str, ps.get("use", [3, 2]))))
                 return False
         stop_tpl = self.cfg.get("no_march_template")
         for step in self.cfg["gather_sequence"]:
@@ -429,7 +522,7 @@ class FarmBot:
         if not self.recover():
             log.error("[%s] game not on the world map - skipping this cycle", self.name)
             return 0
-        blocked = in_weekly_window(self.cfg.get("no_gather_windows"))
+        blocked = in_weekly_window(self.cfg.get("no_gather_windows"), sched_now(self.cfg))
         if blocked:
             log.info("[%s] gathering paused (%s) - troops stay home", self.name, blocked)
             self.run_routines()
@@ -478,12 +571,17 @@ class FarmBot:
 
     def run_routines(self):
         """Interval routines (every_minutes). Fixed-time routines (at:) run from run_scheduled()."""
-        for name, r in (self.cfg.get("routines") or {}).items():
-            if not r.get("enabled", True) or r.get("at"):
-                continue
-            if time.time() < self.routine_due.get(name, 0):
-                continue
-            log.info("[%s] routine: %s", self.name, name)
+        due = [(name, r) for name, r in (self.cfg.get("routines") or {}).items()
+               if r.get("enabled", True) and not r.get("at") and time.time() >= self.routine_due.get(name, 0)]
+        if not due or self.scheduled_soon(8):      # nothing to do / keep the screen free for a fixed-time routine
+            return
+        self.dev.connect()
+        if not self.recover():
+            log.error("[%s] game not on the world map - routines skipped", self.name)
+            return
+        for name, r in due:
+            say = log.debug if r.get("quiet") else log.info     # quiet: frequent routines (alliance help)
+            say("[%s] routine: %s", self.name, name)
             ok = self._run_routine_steps(name, r)
             home_ok = self.reset()
             if ok:
@@ -491,18 +589,84 @@ class FarmBot:
                 mins = random.uniform(lo, hi)
             else:
                 mins = r.get("retry_minutes", 20)
-            self.routine_due[name] = time.time() + mins * 60
-            log.info("[%s] routine %s %s, next in %.0f min", self.name, name, "done" if ok else "failed", mins)
+            self.set_due(name, mins)
+            (say if ok else log.info)("[%s] routine %s %s, next in %.0f min", self.name, name,
+                                      "done" if ok else "failed", mins)
             if not home_ok:
                 log.error("[%s] lost the world map - skipping remaining routines", self.name)
                 break
             human_sleep(self.cfg.get("between_marches", [2, 6]))
 
+    # -- jobs: the other tools (truck hunt, bounty census...) run from here ---- #
+    def run_jobs(self) -> bool:
+        """Run the next due job from config `jobs:` (at most one per call, so routines and marches
+        get a turn in between). A job is one of the project's own scripts, run as a child process with
+        --no-pause: this bot is the only thing driving the game, so there's nothing to pause.
+        Exit code 0 = done, JOB_NOTHING_TO_DO = nothing was due, anything else = failed (retried sooner)."""
+        device = (self.cfg.get("truck_scout") or {}).get("device")
+        for name, j in (self.cfg.get("jobs") or {}).items():
+            if not j.get("enabled", True) or time.time() < self.routine_due.get(name, 0):
+                continue
+            if j.get("device", device) not in (None, self.name, self.dev.serial):
+                continue
+            max_min = float(j.get("max_minutes", 30))
+            if self.scheduled_soon(max_min + 5):       # never run into a fixed-time routine (recall, shield)
+                continue
+            cmd = [sys.executable, str(ROOT / j["run"][0]), "--no-pause", *map(str, j["run"][1:])]
+            quiet = j.get("quiet")
+            (log.debug if quiet else log.info)("[%s] job: %s", self.name, name)
+            t0 = time.time()
+            proc = subprocess.Popen(cmd, cwd=ROOT)
+            deadline, urgent = t0 + max_min * 60, False
+            while True:
+                try:
+                    rc = proc.wait(timeout=2)
+                    break
+                except subprocess.TimeoutExpired:
+                    urgent = pause_is_urgent()         # e.g. emergency-shield.sh: stop the job right now
+                    if not urgent and time.time() < deadline:
+                        continue
+                log.warning("[%s] job %s %s - stopping it", self.name, name,
+                            "interrupted by an urgent request" if urgent else f"is over its {max_min:.0f} min limit")
+                proc.send_signal(signal.SIGTERM)       # the tools go home and stop their capture on SIGTERM
+                try:
+                    proc.wait(timeout=90)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+                rc = -1
+                break
+            if urgent:
+                self.set_due(name, j.get("retry_minutes", 15))
+                return True                            # hand the game over without touching it again
+            if rc == JOB_NOTHING_TO_DO:
+                self.set_due(name, random.uniform(*j.get("every_minutes", [60, 60])))
+                continue                               # the game wasn't touched: try the next job
+            ok = rc == 0
+            mins = random.uniform(*j.get("every_minutes", [60, 60])) if ok else j.get("retry_minutes", 15)
+            self.set_due(name, mins)
+            log.info("[%s] job %s %s after %.0f min, next in %.0f min", self.name, name,
+                     "done" if ok else f"FAILED (exit {rc})", (time.time() - t0) / 60, mins)
+            self.dev.connect()
+            self.reset()
+            return True
+        return False
+
+    def scheduled_soon(self, minutes) -> bool:
+        """True if a fixed-time routine starts within the next `minutes` (keeps the screen free)."""
+        now = sched_now(self.cfg)
+        cur = now.weekday() * 1440 + now.hour * 60 + now.minute
+        for r in (self.cfg.get("routines") or {}).values():
+            for spec in r.get("at") or []:
+                if 0 <= (_week_minute(spec) - cur) % 10080 <= minutes:
+                    return True
+        return False
+
     def run_scheduled(self, now=None) -> bool:
         """Fixed weekly-time routines, e.g. at: ["Fri 20:30"]. Fires once per occurrence,
         as soon as possible after the time (within `at_window_minutes`, default 15).
         If a run fails it retries every loop until it succeeds or the window closes."""
-        now = now or dt.datetime.now()
+        now = now or sched_now(self.cfg)
         cur = now.weekday() * 1440 + now.hour * 60 + now.minute
         ran = False
         self.sched_done = getattr(self, "sched_done", set())
@@ -546,6 +710,13 @@ def _week_minute(spec: str) -> int:
     return DAYS.index(day[:3].lower()) * 1440 + int(h) * 60 + int(m)
 
 
+def sched_now(cfg):
+    """Current time for weekly schedules. schedule_tz: UTC makes them immune to DST changes."""
+    if str(cfg.get("schedule_tz", "local")).upper() == "UTC":
+        return dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
+    return dt.datetime.now()
+
+
 def in_weekly_window(windows, now=None):
     """Return the matching window's name if `now` (local time) falls inside any
     {start: 'Fri 20:30', end: 'Sat 21:00'} window, else None. Handles wrap past Sunday."""
@@ -568,31 +739,99 @@ def in_active_hours(cfg) -> bool:
     return start <= now < end if start < end else (now >= start or now < end)
 
 
+def pause_is_urgent() -> bool:
+    try:
+        return PAUSE_REQUEST.read_text().startswith("URGENT")
+    except OSError:
+        return False
+
+
+def honor_pause():
+    """If another tool asked us to pause, acknowledge and block until it's done.
+    Called only between tasks, so the game is never left mid-march."""
+    if not PAUSE_REQUEST.exists():
+        return
+    try:
+        age_h = (time.time() - PAUSE_REQUEST.stat().st_mtime) / 3600
+    except FileNotFoundError:
+        return
+    if age_h > PAUSE_MAX_HOURS:
+        log.warning("Ignoring stale pause request (%.1f h old) and removing it", age_h)
+        PAUSE_REQUEST.unlink(missing_ok=True)
+        return
+    who = PAUSE_REQUEST.read_text().strip() or "another tool"
+    log.info("Paused for %s", who)
+    PAUSE_ACK.write_text(f"{dt.datetime.now():%Y-%m-%d %H:%M:%S}\n")
+    try:
+        while PAUSE_REQUEST.exists():
+            if (time.time() - PAUSE_REQUEST.stat().st_mtime) / 3600 > PAUSE_MAX_HOURS:
+                log.warning("Pause request went stale - resuming")
+                PAUSE_REQUEST.unlink(missing_ok=True)
+                break
+            time.sleep(3)
+    except FileNotFoundError:
+        pass
+    finally:
+        PAUSE_ACK.unlink(missing_ok=True)
+    log.info("Resumed")
+
+
+_last_prune = 0.0
+
+
+def prune_debug(cfg):
+    """Once a day, delete the bot's own debug screenshots older than `debug_keep_days` (off unless set)."""
+    global _last_prune
+    days = cfg.get("debug_keep_days")
+    if not days or time.time() - _last_prune < 86400:
+        return
+    _last_prune = time.time()
+    cutoff, n = time.time() - float(days) * 86400, 0
+    for f in (ROOT / "debug").glob("*-*-*-*.png"):
+        try:
+            if f.stat().st_mtime < cutoff:
+                f.unlink()
+                n += 1
+        except OSError:
+            pass
+    if n:
+        log.info("Removed %d debug screenshots older than %s days", n, days)
+
+
 def run_forever(cfg):
     bots = [FarmBot(cfg, d) for d in cfg["devices"]]
     next_run = {b.name: 0.0 for b in bots}
+    STATE_DIR.mkdir(exist_ok=True)
+    FARM_PID.write_text(str(os.getpid()))
+    PAUSE_ACK.unlink(missing_ok=True)  # left over from a crash
     log.info("Running on %d device(s). Ctrl+C to stop.", len(bots))
     while True:
+        honor_pause()
         if not in_active_hours(cfg):
             time.sleep(300)
             continue
         for bot in bots:
+            honor_pause()
             try:  # fixed-time routines (recall, shield...) are checked every loop, not every cycle
                 bot.run_scheduled()
             except Exception as e:
                 log.error("[%s] scheduled error: %s", bot.name, e)
-            if time.time() < next_run[bot.name]:
-                continue
             try:
-                n = bot.cycle()
-                log.info("[%s] cycle done, %d march(es) sent", bot.name, n)
+                if time.time() >= next_run[bot.name]:      # gather marches, then whatever routines are due
+                    lo, hi = cfg.get("cycle_minutes", [25, 45])
+                    mins = random.uniform(lo, hi)
+                    next_run[bot.name] = time.time() + mins * 60
+                    n = bot.cycle()
+                    log.info("[%s] cycle done, %d march(es) sent, next check in %.0f min", bot.name, n, mins)
+                else:                                      # between cycles: short routines (alliance help...)
+                    bot.run_routines()
+                honor_pause()
+                bot.run_jobs()                             # truck hunt, bounty census... one per pass
+                honor_pause()
             except Exception as e:  # keep the loop alive if one instance hiccups
                 log.error("[%s] error: %s", bot.name, e)
-            lo, hi = cfg.get("cycle_minutes", [25, 45])
-            mins = random.uniform(lo, hi)
-            next_run[bot.name] = time.time() + mins * 60
-            log.info("[%s] next check in %.0f min", bot.name, mins)
-        time.sleep(random.uniform(20, 40))
+        prune_debug(cfg)
+        time.sleep(random.uniform(*cfg.get("loop_seconds", [20, 40])))
 
 
 # --------------------------------------------------------------------------- #
