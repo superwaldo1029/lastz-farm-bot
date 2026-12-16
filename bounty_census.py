@@ -109,9 +109,17 @@ class Feed:
                         inf = pb.shallow(pb.shallow(bytes(raw))[3][0])
                         text = lambda f: inf[f][0].decode("utf-8", "replace") if isinstance((inf.get(f) or [0])[0], bytes) else ""
                         name, level = text(14), (inf.get(4) or [None])[0]
+                        num = lambda f: next((v for v in inf.get(f) or [] if isinstance(v, int)), None)
+                        # Field 11 = Peace Shield end (unix seconds). Measured on debug/overnight.pcap: a
+                        # fresh value always runs exactly 1h, 8h or 24h from when it shows up, and it
+                        # vanishes when the owner breaks the shield by attacking. Records with a name are
+                        # full-detail ones, so here a missing or past value means NOT shielded.
+                        # Field 10 changes now and then (probably last update/activity - unconfirmed);
+                        # field 24 almost never changes (probably the last relocation).
                         rec = {"name": name, "x": x, "y": y, "server": server, "alliance": text(15),
                                "alliance_id": text(7), "level": level if isinstance(level, int) else None,
-                               "id": text(1), "seen": time.time()}
+                               "id": text(1), "seen": ts, "shield_end": num(11),
+                               "active": num(10), "moved": num(24)}
                     except (KeyError, IndexError, TypeError, ValueError):
                         name = None
                     if name:
@@ -493,6 +501,7 @@ def follow(cfg, bc, minutes, device=None, pause=True) -> int:
                 return 1
             paused = True
         scout.dev.connect()
+        gamecap.ensure_readable(scout, port, log)
         if not scout.recover():
             return 1
         log.info("bounty follow-up: %d just finished, %d finishing soon", len(ready), len(soon))
@@ -532,6 +541,22 @@ def follow(cfg, bc, minutes, device=None, pause=True) -> int:
     if count.get("shared"):
         notify("Last Z bounties", f'{count["shared"]} finished bounties shared')
     return 0 if count.get("game", 0) < 3 else 1
+
+
+def save_players(feed, server):
+    """Merge every HQ seen on `server` into state/players-<server>.json (what find-player.sh reads)."""
+    path = ROOT / "state" / f"players-{server}.json"
+    try:
+        known = json.loads(path.read_text())
+    except (OSError, ValueError):
+        known = {}
+    with feed.lock:
+        for (s, key), rec in feed.hqs.items():
+            if s == server:
+                known[key] = rec
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(json.dumps(known))
+    return len(known)
 
 
 def write_csv(feed, bc, out_csv):
@@ -633,6 +658,7 @@ def main():
             paused = True
         time.sleep(1.0)
         scout.dev.connect()
+        gamecap.ensure_readable(scout, port, log)
         if not scout.recover():
             sys.exit("Couldn't reach the world map.")
         mm = MiniMap(scout.sc.get("minimap_state", [887, 65, 1020, 200]), bc.get("world_size", 1000))
@@ -689,6 +715,10 @@ def main():
                 NEXT_SERVER.write_text(str((rotation.index(server) + 1) % len(rotation)))
             keep_pause_fresh()
             write_csv(feed, bc, out_csv)        # saved after every server, so stopping early keeps the list
+            try:
+                log.info("  %d HQs on the saved player list for %s", save_players(feed, server), server)
+            except Exception as e:
+                log.warning("  couldn't save the player list: %s", e)
         scout.to_normal_zoom()
         scout.go_home()
         went_home = True

@@ -9,11 +9,26 @@
 """
 import subprocess
 import threading
+import time
 
 TCPDUMP = "/usr/sbin/tcpdump"
 # Scheduled runs can't type a password. Instead they run this root-owned script, which does one
 # fixed capture (tcp port 8497, all interfaces); a sudoers rule allows exactly that script.
 CAPTURE_HELPER = "/usr/local/sbin/lastz-capture"
+# The game talks to its home server on 8497; while the account is on another state's map (SvS) it
+# connects through 8485 instead. Every capture listens on all of these.
+GAME_PORTS = (8497, 8485)
+
+
+def _ports(port):
+    """8497 (or any one of GAME_PORTS) -> all game ports; a list/tuple is used as given."""
+    if isinstance(port, (list, tuple, set)):
+        return tuple(port)
+    return GAME_PORTS if port in GAME_PORTS or port is None else (port,)
+
+
+def _filter(port):
+    return " or ".join(f"tcp port {p}" for p in _ports(port))
 
 import dpkt
 
@@ -64,7 +79,7 @@ def _reader(fobj):
 
 class _Decoder:
     def __init__(self, port):
-        self.port = port
+        self.ports = _ports(port)
         self.streams = {}
 
     def packet(self, ts, buf, lt):
@@ -77,9 +92,9 @@ class _Decoder:
         tcp = ip.data
         if not tcp.data:
             return
-        if tcp.sport == self.port:
+        if tcp.sport in self.ports:
             direction, key = "down", (bytes(ip.dst), tcp.dport)
-        elif tcp.dport == self.port:
+        elif tcp.dport in self.ports:
             direction, key = "up", (bytes(ip.src), tcp.sport)
         else:
             return
@@ -121,7 +136,7 @@ class GameCapture:
 
     def start(self, callback):
         if self.interactive:
-            cmd = ["sudo", TCPDUMP, "-i", self.iface, "-U", "-s", "0", "-w", "-", f"tcp port {self.port}"]
+            cmd = ["sudo", TCPDUMP, "-i", self.iface, "-U", "-s", "0", "-w", "-", _filter(self.port)]
         else:
             cmd = ["sudo", "-n", CAPTURE_HELPER]
         self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
@@ -142,3 +157,31 @@ class GameCapture:
     def stop(self):
         if self.proc:
             self.proc.terminate()
+
+
+def ensure_readable(bot, port=8497, log=None):
+    """The capture can only read the game's normal connection (tcp `port`). After a network drop the
+    game sometimes reconnects through a fallback on 443 instead, which works for playing but shows
+    us nothing. If the game has no connection on `port`, restart it so it connects normally again.
+    True if the normal connection is there (or we can't tell)."""
+    def connected():
+        try:
+            out = bot.dev._run("shell", "netstat", "-nt", timeout=15).decode(errors="ignore")
+        except Exception:
+            return None
+        return any(f":{p} " in l and "ESTABLISHED" in l for p in _ports(port) for l in out.splitlines())
+
+    if connected() is not False:
+        return True
+    pkg = getattr(bot, "pkg", None) or bot.cfg.get("game_package") or bot.dev.foreground_package()
+    if not pkg:
+        return False
+    if log:
+        log.warning("the game is on its fallback connection (nothing on port %d) - restarting it", port)
+    bot.dev.restart_app(pkg)
+    time.sleep(30)
+    bot.recover(allow_restart=False)
+    ok = connected() is not False
+    if log and not ok:
+        log.warning("still no game connection on port %d after the restart", port)
+    return ok

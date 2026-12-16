@@ -190,9 +190,13 @@ class Hunter(TruckScout):
         for t in reply.get("ls") or []:
             n = frags(t)
             rule = rule_for(self.rules, n)
+            robbed = (t.get("marchInfo") or {}).get("robTimes", 0)
+            if rule:                               # tally for the end-of-hunt summary
+                self.candidates = getattr(self, "candidates", {})
+                self.candidates[str(t.get("uuid"))] = ("shared before" if str(t.get("uuid")) in self.shared
+                                                       else f"plundered {robbed}x")
             if not rule or str(t.get("uuid")) in self.shared:
                 continue
-            robbed = (t.get("marchInfo") or {}).get("robTimes", 0)
             if self.max_plundered is not None and robbed > self.max_plundered:
                 continue
             if self.server and t.get("serverId") != self.server:
@@ -259,6 +263,8 @@ def main():
     p.add_argument("-s", "--server", type=int, help="only trucks from this server")
     p.add_argument("--trucks", type=int, help="stop after seeing this many different trucks (default: truck_hunt.trucks)")
     p.add_argument("--minutes", type=float, help="time limit (default: truck_hunt.minutes)")
+    p.add_argument("--min-shares", type=int, help="keep going past --trucks until this many were shared "
+                                                  "(default: truck_hunt.min_shares)")
     p.add_argument("--no-share", action="store_true", help="only log qualifying trucks")
     p.add_argument("--no-pause", action="store_true")
     p.add_argument("-d", "--device")
@@ -273,6 +279,7 @@ def main():
     max_plundered = hc.get("max_plundered", cc.get("message_max_plundered", 1))
     minutes = a.minutes or hc.get("minutes", 30)
     target = a.trucks or hc.get("trucks", 1000)
+    min_shares = a.min_shares if a.min_shares is not None else int(hc.get("min_shares", 0))
     port = (cfg.get("truck_watch") or {}).get("game_port", 8497)
 
     lock_f = game_lock()                       # one game-driving tool at a time
@@ -280,7 +287,8 @@ def main():
         sys.exit("A census or hunt is already running.")
 
     desc = ", ".join(f'{r["min_frags"]}{"+" if r.get("max_frags") is None else ""} frags -> {r["to"]}' for r in rules)
-    log.info("truck hunt: %d trucks (max %.0f min): %s; plundered at most %sx%s", target, minutes, desc, max_plundered,
+    log.info("truck hunt: %d trucks%s (max %.0f min): %s; plundered at most %sx%s", target,
+             f" and at least {min_shares} shared" if min_shares else "", minutes, desc, max_plundered,
              f"; server {a.server} only" if a.server else "")
     feed = Feed()
     cap = gamecap.open_capture(port, hc.get("iface"), feed.on_message)
@@ -294,12 +302,13 @@ def main():
             paused = True
         time.sleep(1.5)
         hunter.dev.connect()
+        gamecap.ensure_readable(hunter, port, log)
         if not hunter.open_trucks():
             sys.exit("Couldn't open Others' Trucks (see debug/).")
         end = time.time() + minutes * 60
         refresh = hc.get("refresh_template", "trucks_refresh")
         quiet, btn, t0 = 0, None, time.time()
-        while time.time() < end and len(seen) < target:
+        while time.time() < end and (len(seen) < target or hunter.n_shared < min_shares):
             if btn is None or refreshes % 15 == 14:          # (re)check the screen now and then
                 shot, btn = hunter.wait_for(refresh, timeout=4)
                 if not btn:
@@ -344,6 +353,10 @@ def main():
         if paused:
             resume_farm()
     log.info("done: %d refreshes, %d different trucks, %d shared", refreshes, len(seen), hunter.n_shared)
+    tally = {}
+    for why in getattr(hunter, "candidates", {}).values():
+        tally[why] = tally.get(why, 0) + 1
+    log.info("      trucks with enough frags: %s", ", ".join(f"{v} {k}" for k, v in sorted(tally.items())) or "none")
     if hunter.n_shared:
         notify("Last Z truck hunt", f"{hunter.n_shared} truck(s) shared")
     if not refreshes:

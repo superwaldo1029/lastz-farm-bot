@@ -3,7 +3,7 @@
 # Run from the project folder with your venv active:  ./farm-start.sh
 set -e
 DIR="$(cd "$(dirname "$0")" && pwd)"
-PY="$(command -v python3)"
+PY="$DIR/.venv/bin/python3"; [ -x "$PY" ] || PY="$(command -v python3)"   # the project venv if there is one, so no "activate" is needed
 ADB="$(command -v adb || true)"
 [ -z "$ADB" ] && { echo "adb not found. Run: brew install android-platform-tools"; exit 1; }
 "$PY" -c "import cv2, yaml, dpkt" 2>/dev/null || { echo "Python libs missing. Run: source .venv/bin/activate && pip install opencv-python-headless pyyaml numpy dpkt"; exit 1; }
@@ -16,7 +16,7 @@ if ! sudo -n -l "$HELPER" >/dev/null 2>&1; then
   echo "One-time setup (asks for your password once), then run ./farm-start.sh again:"
   echo
   echo "  sudo mkdir -p /usr/local/sbin"
-  echo "  printf '#!/bin/sh\nexec /usr/sbin/tcpdump -i any -U -s 0 -w - tcp port 8497\n' | sudo tee $HELPER >/dev/null"
+  echo "  printf '#!/bin/sh\nexec /usr/sbin/tcpdump -i any -U -s 0 -w - tcp port 8497 or tcp port 8485\n' | sudo tee $HELPER >/dev/null"
   echo "  sudo chown root:wheel $HELPER && sudo chmod 755 $HELPER"
   echo "  echo \"$(whoami) ALL=(root) NOPASSWD: $HELPER\" | sudo tee /etc/sudoers.d/lastz-capture >/dev/null"
   echo "  sudo chmod 440 /etc/sudoers.d/lastz-capture"

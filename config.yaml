@@ -10,6 +10,7 @@ match_threshold: 0.85         # default for every template
 
 # Per-template overrides
 thresholds:
+  rank_row_red: 0.8             # [ReD]RedStar row: its colour changes with ReD's place
   level_6: 0.93               # strict: "Lv.5" looks a lot like "Lv.6"
   idle_squad: 0.72
   shield_24h_label: 0.95      # the 8h label scores 0.88 against it - keep strict
@@ -58,8 +59,9 @@ shuffle_resources: false         # strict order: wood, food, wood, food...
 default_wait: [0.8, 1.6]
 default_timeout: 6
 between_marches: [2, 6]
-cycle_minutes: [25, 45]
-loop_seconds: [20, 40]        # how often the bot looks for something due (routines, jobs, fixed times)
+gather_retries: 1                 # Gather popup didn't open: search and tap again this many times (0 = off)
+cycle_minutes: [10, 20]           # check for idle squads to send out (was 25-45)
+loop_seconds: [8, 15]             # pause between passes (was 20-40): keep the game busy
 # debug_keep_days: 7          # uncomment: delete the bot's own debug/ screenshots older than this
 
 # Weekly windows (local Mac time) with NO gather marches. Routines still run.
@@ -297,10 +299,10 @@ routines:
 # Each is one of the scripts in this folder, started when due (one at a time, between marches and
 # routines) and stopped if it runs past max_minutes. Nothing else needs scheduling.
 jobs:
-  truck_hunt:                     # Others' Trucks + Refresh until 1000 different trucks were seen (~6 min)
-    every_minutes: [40, 50]       # was twice a day
+  truck_hunt:                     # Others' Trucks: 1000 trucks and at least 4 shared (max 45 min)
+    every_minutes: [1, 3]         # back to back with the other jobs (was 40-50)
     retry_minutes: 10
-    max_minutes: 35
+    max_minutes: 50               # room for the 45-min hunt (keeps going until 4 shared)
     run: [truck_hunt.py]
   bounty_follow:                  # share upcoming bounties the moment they finish (exits at once if none is due)
     every_minutes: [4, 6]
@@ -309,10 +311,29 @@ jobs:
     quiet: true
     run: [bounty_census.py, --follow, 5]
   bounty_census:                  # sweep the next 4 servers of bounty_census.servers; finds the upcoming ones
-    every_minutes: [50, 70]
+    every_minutes: [1, 3]         # back to back with the other jobs (was 50-70)
     retry_minutes: 15
     max_minutes: 40
     run: [bounty_census.py, --batch, 4]
+  alliance_census:                # ReD member list snapshot every night at reset (alliance_census.py)
+    at: ["Tue 02:03", "Wed 02:03", "Thu 02:03", "Fri 02:03", "Sat 02:03"]
+                                  # UTC = 8:03 pm CST, 3 min after reset (Mon night ... Fri night)
+    at_window_minutes: 30         # keep retrying for 30 min if a run fails
+    retry_minutes: 4
+    max_minutes: 6
+    run: [alliance_census.py, snap]
+  alliance_vs_final:              # Sat night right after reset (8:03 pm CST): all six days' final VS points
+    at: ["Sun 02:03", "Sun 01:52"]  # 01:52 = 7:52 pm, just before reset: backup in case the game clears the week
+    at_window_minutes: 7
+    retry_minutes: 2
+    max_minutes: 4
+    run: [alliance_census.py, vs]
+  alliance_census_full:           # Sun night (week start) + Sat night (week end): also every member's profile
+    at: ["Mon 02:03", "Sun 02:03"]  # UTC = Sun 8:03 pm / Sat 8:03 pm CST; the Sat-night one posts the weekly list
+    at_window_minutes: 40
+    retry_minutes: 4
+    max_minutes: 28
+    run: [alliance_census.py, snap, --profiles]
 
 # --- Gold-truck scout (truck_scout.py) ----------------------------------------
 # Pauses the farm bot, jumps to another server, pinches out to the truck zoom level,
@@ -478,6 +499,25 @@ truck_watch:
   truck_button_template: truck_button # truck icon, left side of the world map
   refresh_button: [0.928, 0.053]      # dice "Refresh", top-right of Others' Trucks
 
+# --- Target finder (targets.py) ----------------------------------------------
+# ./targets.sh -s 391 : sweeps a server's map (truck zoom, read-only map data) and lists
+# shields ending soonest, the best unshielded bases, and the best teleport spots.
+# Command-line flags (--min-hq, --max-hq, --skip, --radius, --top) override these.
+targets:
+  skip_alliances: [ReD, ReDf]     # never list these tags
+  min_hq: 20
+  max_hq:                         # empty = no limit; set near your own HQ, or the top is all HQ 35 whales
+  radius: 12                      # tiles around a teleport spot that count as "near"
+  level_power: 3                  # score = (HQ/30)^3: an HQ 30 is worth ~2x an HQ 24
+  farm_bonus: 1.5                 # "farm" in the name: built to hoard resources
+  stale_days: 14                  # field 10 older than this = probably quiet (unconfirmed)
+  stale_bonus: 1.25
+  top: 12                         # bases listed
+  spots: 6                        # teleport spots listed
+  shields: 10                     # "shields ending soonest" rows
+  sweep_minutes: 8                # time limit for the live sweep
+  discord: false                  # true = always post (or pass --discord); webhook in state/secrets.yaml
+
 # --- Truck census (truck_census.py) --------------------------------------------
 # Jump to a server, zoom to the truck level, tap a grid on the minimap and read
 # the map data the server sends: every truck with cargo and live position.
@@ -534,8 +574,9 @@ bounty_census:
 # gold/purple trucks on the road until a card shows the same grade and frag count,
 # and presses the card's Share. Share targets/rules come from truck_census.share_rules.
 truck_hunt:
-  trucks: 1000                    # stop after this many different trucks
-  minutes: 30                     # time limit for one hunt
+  trucks: 1000                    # stop after this many different trucks...
+  min_shares: 4                   # ...but keep going until at least this many were shared
+  minutes: 45                     # time limit for one hunt (was 30)
   every: [0.5, 0.9]               # pause between refreshes (seconds)
   road_wait: [0.6, 0.8]           # after a refresh with a wanted truck, before tapping the road
   share_wait: [0.5, 0.7]          # between share taps (each step still waits for its button)
@@ -549,3 +590,52 @@ truck_hunt:
   empty_road_tap: [0.52, 0.115]   # closes an open truck card (empty road under the banner)
   rules:                          # gold S frags -> where it's shared (census keeps its own share_rules)
     - {min_frags: 3, to: "Trucks group chat", steps: share_steps_trucks}
+
+# --- Alliance growth tracker (alliance_census.py) -------------------------------
+# Opens the alliance's member list once a night and saves everyone's power, HQ level and
+# kills (matched by uid, so renames don't matter). On the weekly report day (game time) it
+# posts the awards list to Discord: state/secrets.yaml alliance_discord_webhook, else the
+# truck discord_webhook. Full tables go to results/alliance-weekly-*.csv.
+alliance_census:
+  server: 397
+  alliance: ReD
+  alliance_id: ac1fb3368f0c4014bbec039f8abdbd29   # RedStar [ReD]
+  weekly_report_day: Sun          # UTC day: the Sat-night (8 pm CST) snapshot posts the week
+  weekly_days: 6                  # Sun-night snapshot -> Sat-night snapshot
+  points:
+    places: [10, 9, 8, 7, 6, 5, 4, 3, 2, 1]
+    categories: [vs_total, power_gain, pct_gain, kills_gain, building_gain, hero_gain, tech_gain]   # building/hero/tech: Sun/Sat profile sweeps
+    per_hq_level: 5
+  open_steps:                     # farm is in ReD: world map -> Alliance -> Members tab
+    - {find: alliance_button, timeout: 6}
+    - {find: alliance_members_tab, timeout: 8}
+  open_steps_outside:             # (the old way, from outside ReD: avatar -> Rankings -> Alliance Power -> ReD -> Members)
+    - {find: profile_avatar, region: [0, 0, 0.2, 0.12], timeout: 3, optional: true}
+    - {find: rankings_button, timeout: 6, tap_frac_if_missing: [[0.055, 0.04]]}
+    - {find: rank_alliance_power, timeout: 8}
+    - {find: rank_row_red, timeout: 8}
+    - {find: alliance_members, timeout: 8}
+  vs_steps:                       # world map -> VS (Hot Events column) -> Total Score: everyone's daily VS points
+    - {find: vs_button, region: [0.8, 0.1, 1.0, 0.6], timeout: 6}
+    - {find: vs_total_score, timeout: 8}
+  r3_minimum: {week_total: 20000000}   # ALL OUT weeks: R3 needs 20M VS points over days 1-5 (6M/day also counts)
+  exclude: [PeekingBushBish]      # names or uids left out of the awards (your farm; "... farm" names already are)
+  close_templates: [popup_close, profile_close, back_arrow]   # way back: X buttons, then back arrows
+  profile_sweep:                  # snap --profiles: tap each member card -> Details -> read profile -> X
+    max_minutes: 20
+    title_template: members_page_title   # Alliance -> Members page (members_title = the old popup)
+    list_y: [880, 1680]           # card markers (power icon) fully visible between these y pixels
+    drag: [540, 1600, 540, 1300]  # one scroll step inside the member list (~2 rows)
+    leader_tap: [0.5, 0.134]      # the R5's big portrait
+
+# --- SvS census (svs_census.py) -------------------------------------------------
+# Who is around a state's capital, by home server and alliance. ./svs-census.sh
+svs_census:
+  server: 385
+  capital: [501, 500]             # 385's capital (from the map data)
+  zones:                          # rings around the capital, in tiles (each one counts everyone inside it)
+    - {name: Capital, radius: 15}
+    - {name: Mud, radius: 40}     # adjust to where the mud really ends
+    - {name: Outer, radius: 80}
+  view_tiles: [60, 110]           # one zoomed-out view, with overlap
+  max_minutes: 8

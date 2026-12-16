@@ -1,5 +1,47 @@
 """Minimal SmartFoxServer 2X binary decoder (read-only)."""
-import struct, zlib
+import hashlib, hmac, struct, zlib
+
+# Since the Dec 14 2026 game update, big messages are Zstandard frames whose first 128 bytes are
+# XOR-scrambled (the game's ApsZstdV1 class, compMethod "v1"). Layout of the compressed body:
+#   [4-byte tag][4 bytes][scrambled frame data ...]
+# pad block k = HMAC-SHA256(key, body[0:8] + k as 4-byte big-endian), XORed over body[8:8+128];
+# then body[4:8] becomes the Zstd magic 28 b5 2f fd and body[4:] is a normal Zstd frame.
+_V1_KEY = b"+PjMAHtF1GMfuWlXKRb6lZs6d59T9gx5UJyoXrAzSbQ="     # ApsZstdV1.ObfuscationKey (used as text)
+_V1_PREFIX = 128
+
+try:                                    # Python 3.14+: built in
+    from compression import zstd as _zstd
+
+    def _zstd_decompress(frame):
+        return _zstd.decompress(frame)
+except ImportError:                     # older Python: pip install zstandard
+    try:
+        import zstandard as _zstandard
+
+        def _zstd_decompress(frame):
+            return _zstandard.ZstdDecompressor().decompressobj().decompress(frame)
+    except ImportError:
+        _zstd_decompress = None
+
+
+def _unscramble_v1(body):
+    b = bytearray(body)
+    n = min(_V1_PREFIX, len(b) - 8)
+    for blk, done in enumerate(range(0, n, 32)):
+        pad = hmac.new(_V1_KEY, bytes(b[:8]) + struct.pack(">I", blk), hashlib.sha256).digest()
+        for i in range(min(32, n - done)):
+            b[8 + done + i] ^= pad[i]
+    b[4:8] = b"\x28\xb5\x2f\xfd"
+    return bytes(b[4:])
+
+
+def decompress(body):
+    """A compressed message body -> the plain SFS bytes (old zlib format or the new scrambled Zstd)."""
+    if body[:1] == b"\x78":
+        return zlib.decompress(body)
+    if _zstd_decompress is None:
+        raise RuntimeError("the game now uses Zstandard: run  pip install zstandard")
+    return _zstd_decompress(_unscramble_v1(body))
 
 def read_obj(b, i):
     n = struct.unpack(">H", b[i:i+2])[0]; i += 2; o = {}
@@ -65,7 +107,7 @@ def messages(stream):
             break
         i += hdr + ln
         if flags & 0x20:
-            try: body = zlib.decompress(body)
+            try: body = decompress(body)
             except Exception: continue
         if body[:1] != b"\x12":
             continue
@@ -121,7 +163,7 @@ class StreamDecoder:
             body, self.buf = self.buf[hdr:hdr + ln], self.buf[hdr + ln:]
             if flags & 0x20:
                 try:
-                    body = zlib.decompress(body)
+                    body = decompress(body)
                 except Exception:
                     continue
             if body[:1] != b"\x12":

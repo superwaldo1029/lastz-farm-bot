@@ -76,7 +76,19 @@ def describe(r):
     age = (time.time() - r.get("seen", 0)) / 60
     seen = "just now" if age < 2 else f"{age:.0f} min ago" if age < 120 else f"{age / 60:.0f} h ago"
     return (f'[{r.get("alliance") or "-"}] {r["name"]}  HQ lv {r.get("level") or "?"}  '
-            f'#{r["server"]} X:{r["x"]} Y:{r["y"]}  (seen {seen})')
+            f'#{r["server"]} X:{r["x"]} Y:{r["y"]}  {shield_text(r)}  (seen {seen})')
+
+
+def shield_text(r, now=None):
+    """'shield 5h12m' / 'no shield' / '' (record from before shields were read)."""
+    if "shield_end" not in r:
+        return ""
+    end, now = r.get("shield_end") or 0, now or time.time()
+    if end <= now:
+        # what we know is "unshielded when seen"; it may have shielded since
+        return "no shield" if end <= r.get("seen", now) else "shield ended"
+    left = int(end - now)
+    return f"shield {left // 3600}h{left % 3600 // 60:02d}m"
 
 
 def main():
@@ -88,6 +100,7 @@ def main():
     p.add_argument("--list", action="store_true", help="just print matches from the saved list; don't touch the game")
     p.add_argument("--no-cache", action="store_true", help="don't trust the saved list: sweep the map")
     p.add_argument("--full", action="store_true", help="sweep the whole map even after everything is found (refreshes the saved list)")
+    p.add_argument("--thorough", action="store_true", help="look at every map view (slower; for a lone HQ far from others)")
     p.add_argument("--minutes", type=float, default=8, help="time limit for the sweep")
     p.add_argument("-d", "--device")
     p.add_argument("-v", "--verbose", action="store_true")
@@ -108,7 +121,9 @@ def main():
         sys.exit("Give at least one name (or use --list).")
 
     # every view, not every 3rd: a lone base (e.g. a burned HQ that got moved) has no neighbours
-    bc = dict(cfg.get("bounty_census") or {}, coarse_step=1, max_minutes_per_server=a.minutes)
+    # fast first: every 3rd view (like the bounty census) finds most HQs in ~3 min; --thorough looks at every view
+    bc = dict(cfg.get("bounty_census") or {}, max_minutes_per_server=a.minutes)
+    bc["coarse_step"] = 1 if a.thorough else int(bc.get("coarse_step", 3))
     feed = Feed()
     found = {}                                     # name asked for -> record
 
@@ -124,18 +139,24 @@ def main():
                     log.info("FOUND %s", describe(m[0]))
         return len(found) == len(a.names)
 
-    lock = game_lock()
+    # jump the queue: the farm bot stops whatever job it's running (hunt, census) right away
+    if not pause_farm(3, who="find player", urgent=True):
+        sys.exit(1)
+    paused = True
+    lock = None
+    for _ in range(60):                    # the stopped job lets go of the game within a few seconds
+        lock = game_lock()
+        if lock:
+            break
+        time.sleep(1)
     if not lock:
-        sys.exit("Another tool (hunt, census) is driving the game - try again when it's done.")
+        resume_farm()
+        sys.exit("Another tool (hunt, census) is still driving the game - try again in a minute.")
     import signal
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))   # save on kill too
     cap = gamecap.open_capture((cfg.get("truck_watch") or {}).get("game_port", 8497), None, feed.on_message)
-    paused = False
     t0 = time.time()
     try:
-        if not pause_farm(10, who="find player"):
-            sys.exit(1)
-        paused = True
         scout = BountyScout(cfg, pick_device(cfg, a.device), share=False)
         scout.dev.connect()
         if not scout.recover():

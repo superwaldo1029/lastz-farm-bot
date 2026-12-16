@@ -195,6 +195,49 @@ python3 truck_scout.py check -d 127.0.0.1:5555      # circle trucks, box S title
 
 Templates: `search_button`, `coord_go`, `zoomed_out_rules`, `truck_share`, `truck_s_badge`, `truck_gold_frag`, `share_to_waldo`, `share_confirm_waldo`, `share_confirm_button`, `share_close`. To share with someone else, crop their name from the share list into `share_to_waldo.png` and from the confirm dialog into `share_confirm_waldo.png`.
 
+## Target finder (`./targets.sh`)
+
+On demand, for any server: who is shielded and until when, which bases are open, and where to
+teleport to have the most open bases nearby. It reads the game's map data (read-only), like the
+truck and bounty tools.
+
+```bash
+./targets.sh -s 391                          # sweep server 391 now (pauses the farm bot, up to 8 min)
+./targets.sh -s 391 --min-hq 24 --max-hq 30  # only HQs in that range
+./targets.sh -s 391 --skip ReD ReDf NOX      # leave these tags out (default: targets.skip_alliances)
+./targets.sh -s 391 --cached                 # no game time: use what the last sweep / find-player saved
+./targets.sh -s 391 --discord                # also post the summary to the Discord webhook
+python3 targets.py --pcap debug/overnight.pcap -s 392   # replay a saved capture
+```
+
+It prints three lists and saves every HQ to `results/targets-<server>-<time>.csv`:
+
+1. **Shields ending soonest**: end time and time left.
+2. **Best open bases**: score = (HQ / 30)^3, x1.5 if "farm" is in the name, x1.25 if the base's
+   field 10 is older than `stale_days` (tagged `quiet?`; probably an inactive owner, not confirmed).
+   The map has no resource counts, so this says who to scout, not what they hold.
+3. **Best teleport spots**: the point with the most open-base score within `radius` tiles, then the
+   next best among the rest. Teleport to the nearest free tile.
+
+How shields are read: map field 11 on each HQ is the Peace Shield end time. On
+`debug/overnight.pcap` every fresh value ran exactly 1h, 8h or 24h from when it appeared, and it
+disappears when the owner breaks the shield by attacking. A shield is good until its end time; "no
+shield" is only as fresh as the sighting, so re-run (or use the live sweep) right before you move.
+`find-player.sh` now shows the shield too.
+
+Settings are under `targets:` in `config.yaml`.
+
+## Migration scores (`./migration-scores.sh`)
+
+Opens every alliance member's profile and reads the migration score the game sends with it (about 20
+minutes; pauses the farm bot). Prints the list with tiers and writes `results/migration-scores-*.csv`.
+
+```bash
+./migration-scores.sh                       # everyone; run again to pick up any it missed
+./migration-scores.sh --list                # the saved list, no game time
+./migration-scores.sh --tiers 60,160,270    # other cutoffs: where Medium, Advanced, Elite start (millions)
+```
+
 ## Old schedulers
 
 `old/` holds the scripts this replaced (`daily_cycle.py` and the `*-schedule.sh` launchd installers). `./farm-start.sh` removes their launchd entries. Delete the folder once you're happy with the new setup.

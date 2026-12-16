@@ -53,24 +53,133 @@ class Device:
     def __init__(self, serial: str, adb: str = "adb"):
         self.serial = serial
         self.adb = adb
+        self._raw_ok = None           # raw screenshots: None = not tried yet, True/False after
+        self._dialogs_hidden = False
 
-    def _run(self, *args, timeout=20) -> bytes:
+    def _run(self, *args, timeout=20, retries=2) -> bytes:
+        """One adb command. BlueStacks sometimes stops answering adb for a while: on a timeout or a
+        lost connection, reconnect and try again (up to `retries` more times) before giving up."""
         cmd = [self.adb, "-s", self.serial, *map(str, args)]
-        res = subprocess.run(cmd, capture_output=True, timeout=timeout)
-        if res.returncode != 0:
-            raise RuntimeError(f"adb failed: {' '.join(cmd)}\n{res.stderr.decode(errors='ignore')}")
-        return res.stdout
+        for attempt in range(retries + 1):
+            try:
+                res = subprocess.run(cmd, capture_output=True, timeout=timeout)
+            except subprocess.TimeoutExpired:
+                if attempt == retries:
+                    raise
+                log.warning("adb didn't answer in %ss (%s) - reconnecting and retrying", timeout, args[0])
+                self.reconnect()
+                continue
+            err = res.stderr.decode(errors="ignore")
+            if res.returncode == 0:
+                return res.stdout
+            if attempt < retries and any(w in err for w in ("offline", "not found", "closed", "no devices")):
+                log.warning("adb lost the device (%s) - reconnecting and retrying", err.strip()[:80])
+                self.reconnect()
+                continue
+            raise RuntimeError(f"adb failed: {' '.join(cmd)}\n{err}")
+
+    def reconnect(self):
+        """Drop and re-make the adb connection to the instance (fixes most 'adb hangs')."""
+        if ":" in self.serial:
+            subprocess.run([self.adb, "disconnect", self.serial], capture_output=True, timeout=15)
+        time.sleep(2)
+        try:
+            self.connect()
+        except subprocess.TimeoutExpired:
+            pass
+        time.sleep(1)
 
     def connect(self):
         if ":" in self.serial:  # network-style serial like 127.0.0.1:5555
             subprocess.run([self.adb, "connect", self.serial], capture_output=True, timeout=15)
+        if not self._dialogs_hidden:
+            # Don't let Android's "Process system isn't responding" / crash dialogs sit on top of
+            # the game waiting for a tap (Developer options > hide error dialogs).
+            try:
+                subprocess.run([self.adb, "-s", self.serial, "shell",
+                                "settings put global hide_error_dialogs 1"], capture_output=True, timeout=10)
+                self._dialogs_hidden = True
+            except Exception:
+                pass
 
-    def screenshot(self) -> np.ndarray:
+    def _grab(self) -> np.ndarray:
+        """Raw screencap: Android just copies the frame and the Mac decodes it. Much lighter for the
+        emulator than -p (which makes Android PNG-compress 1080x1920 on every shot)."""
+        if self._raw_ok is not False:
+            try:
+                data = self._run("exec-out", "screencap")
+                w, h = int.from_bytes(data[0:4], "little"), int.from_bytes(data[4:8], "little")
+                hdr = len(data) - w * h * 4
+                fmt = int.from_bytes(data[8:12], "little")
+                if 0 < w <= 4000 and 0 < h <= 4000 and hdr in (12, 16) and fmt == 1:   # 1 = RGBA_8888
+                    img = cv2.cvtColor(np.frombuffer(data, np.uint8, offset=hdr).reshape(h, w, 4),
+                                       cv2.COLOR_RGBA2BGR)
+                    if self._raw_ok is None:          # first time: must match a normal PNG shot
+                        png = cv2.imdecode(np.frombuffer(self._run("exec-out", "screencap", "-p"), np.uint8),
+                                           cv2.IMREAD_COLOR)
+                        if png is None or png.shape != img.shape or \
+                                float(np.abs(png.astype(int) - img.astype(int)).mean()) > 8:
+                            raise RuntimeError("raw frame doesn't match the PNG one")
+                        log.info("using raw screenshots (lighter on BlueStacks)")
+                    self._raw_ok = True
+                    return img
+                raise RuntimeError(f"unexpected raw screencap ({len(data)} bytes, {w}x{h})")
+            except subprocess.TimeoutExpired:
+                raise
+            except Exception as e:
+                if self._raw_ok is None:
+                    log.info("raw screenshots not available here, using PNG (%s)", str(e)[:80])
+                    self._raw_ok = False
+                else:
+                    raise
         data = self._run("exec-out", "screencap", "-p")
         img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
         if img is None:
             raise RuntimeError("Could not decode screenshot (is the instance running?)")
         return img
+
+    def screenshot(self) -> np.ndarray:
+        t0 = time.time()
+        try:
+            img = self._grab()
+        except subprocess.TimeoutExpired:
+            if not self.dismiss_anr():
+                raise
+            img = self._grab()                 # the dialog was what hung things - try once more
+        if time.time() - t0 > 6:               # a slow shot is the first sign of the 'not responding' dialog
+            if self.dismiss_anr():
+                img = self._grab()
+        return img
+
+    def dismiss_anr(self) -> bool:
+        """If Android shows 'Process ... isn't responding', press Wait. Returns True if it did."""
+        try:
+            focus = subprocess.run([self.adb, "-s", self.serial, "shell", "dumpsys window | grep mCurrentFocus"],
+                                   capture_output=True, timeout=15).stdout.decode(errors="ignore")
+        except Exception:
+            return False
+        if "Not Responding" not in focus and "Application Error" not in focus:
+            return False
+        log.warning("Android 'isn't responding' dialog is up - pressing Wait")
+        try:                                   # find the Wait button with the UI dump (no guessing)
+            xml = subprocess.run([self.adb, "-s", self.serial, "shell",
+                                  "uiautomator dump /sdcard/anr.xml >/dev/null && cat /sdcard/anr.xml"],
+                                 capture_output=True, timeout=25).stdout.decode(errors="ignore")
+            import re
+            m = re.search(r'text="Wait"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml) or \
+                re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"[^>]*text="Wait"', xml)
+            if m:
+                x1, y1, x2, y2 = map(int, m.groups())
+                subprocess.run([self.adb, "-s", self.serial, "shell", "input", "tap",
+                                str((x1 + x2) // 2), str((y1 + y2) // 2)], capture_output=True, timeout=15)
+            else:
+                subprocess.run([self.adb, "-s", self.serial, "shell", "input", "keyevent", "4"],
+                               capture_output=True, timeout=15)   # Back = dismiss (same as Wait)
+        except Exception as e:
+            log.warning("couldn't press Wait (%s)", e)
+            return False
+        time.sleep(2)
+        return True
 
     def tap(self, x: int, y: int):
         # A zero-distance swipe with a random hold time looks more like a finger than `input tap`.
@@ -170,6 +279,25 @@ def human_sleep(rng):
 # --------------------------------------------------------------------------- #
 # Bot logic
 # --------------------------------------------------------------------------- #
+SCHED_DONE = STATE_DIR / "sched_done.json"
+
+
+def _load_sched_done():
+    try:
+        return {tuple(k) for k in json.loads(SCHED_DONE.read_text())}
+    except (OSError, ValueError):
+        return set()
+
+
+def _save_sched_done(done):
+    cutoff = (dt.datetime.now() - dt.timedelta(days=8)).strftime("%Y-%m-%d %H:%M")
+    keep = sorted(k for k in done if k[2] >= cutoff)       # (name, spec, "YYYY-MM-DD HH:MM")
+    try:
+        SCHED_DONE.write_text(json.dumps(keep))
+    except OSError:
+        pass
+
+
 class FarmBot:
     def __init__(self, cfg: dict, device_cfg: dict):
         self.cfg = cfg
@@ -187,6 +315,12 @@ class FarmBot:
             self.routine_due = dict(json.loads(DUE_FILE.read_text()).get(self.name) or {})
         except (OSError, ValueError, AttributeError):
             pass
+        # A saved wait can't be longer than the job's current every_minutes: after a settings change
+        # (e.g. jobs back to back) the new timing applies right after a restart.
+        for name, j in (self.cfg.get("jobs") or {}).items():
+            cap = time.time() + float(max(j.get("every_minutes", [60, 60]))) * 60
+            if self.routine_due.get(name, 0) > cap:
+                self.routine_due[name] = cap
 
     def set_due(self, name, minutes):
         """Remember when a routine or job is next due, on disk too, so a restart doesn't re-run everything."""
@@ -500,19 +634,38 @@ class FarmBot:
             if ps and ps.get("queue_slots") and not self.idle_formation(screen, ps, ps["queue_slots"]):
                 log.info("[%s] formations %s are busy", self.name, "/".join(map(str, ps.get("use", [3, 2]))))
                 return False
+        # The tap on the tile is blind (screen centre) and is sometimes swallowed or lands before the map
+        # settles, so the Gather popup never opens. Then: back to the map, search and tap again, with a
+        # longer pause after Search. Any other failed step gives up straight away, as before.
+        retries = int(self.cfg.get("gather_retries", 1))
+        for attempt in range(retries + 1):
+            failed = self._gather_steps(resource, slow=attempt > 0)
+            if failed is None:
+                log.info("[%s] march sent -> %s%s", self.name, resource, " (after a retry)" if attempt else "")
+                return True
+            if failed.get("find") != "gather_button" or attempt == retries:
+                return False
+            log.info("[%s] no Gather popup - searching again (retry %d of %d)", self.name, attempt + 1, retries)
+            if not self.recover():
+                return False
+        return False
+
+    def _gather_steps(self, resource: str, slow=False):
+        """Run gather_sequence once. Returns None if the march went out, else the step that stopped it."""
         stop_tpl = self.cfg.get("no_march_template")
         for step in self.cfg["gather_sequence"]:
             if stop_tpl:
                 _, box = self.wait_for(stop_tpl, timeout=0)
                 if box:
                     log.info("[%s] no free march slots", self.name)
-                    return False
-            result = self.do_step(step, resource)
-            if result == "fail":
+                    return step if step.get("find") != "gather_button" else {}
+            if slow and step.get("find") == "search_go":
+                lo, hi = step.get("wait", self.cfg.get("default_wait", [0.8, 1.6]))
+                step = {**step, "wait": [lo * 1.5, hi * 1.5]}
+            if self.do_step(step, resource) == "fail":
                 log.warning("[%s] step failed: %s", self.name, step)
-                return False
-        log.info("[%s] march sent -> %s", self.name, resource)
-        return True
+                return step
+        return None
 
     # -- one full cycle ----------------------------------------------------- #
     def cycle(self) -> int:
@@ -597,6 +750,30 @@ class FarmBot:
                 break
             human_sleep(self.cfg.get("between_marches", [2, 6]))
 
+    def _exec_job(self, name, j):
+        """Run one job script as a child process. Returns (exit code, interrupted by an urgent request)."""
+        max_min = float(j.get("max_minutes", 30))
+        cmd = [sys.executable, str(ROOT / j["run"][0]), "--no-pause", *map(str, j["run"][1:])]
+        (log.debug if j.get("quiet") else log.info)("[%s] job: %s", self.name, name)
+        proc = subprocess.Popen(cmd, cwd=ROOT)
+        deadline, urgent = time.time() + max_min * 60, False
+        while True:
+            try:
+                return proc.wait(timeout=2), False
+            except subprocess.TimeoutExpired:
+                urgent = pause_is_urgent()             # e.g. emergency-shield.sh: stop the job right now
+                if not urgent and time.time() < deadline:
+                    continue
+            log.warning("[%s] job %s %s - stopping it", self.name, name,
+                        "interrupted by an urgent request" if urgent else f"is over its {max_min:.0f} min limit")
+            proc.send_signal(signal.SIGTERM)           # the tools go home and stop their capture on SIGTERM
+            try:
+                proc.wait(timeout=90)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+            return -1, urgent
+
     # -- jobs: the other tools (truck hunt, bounty census...) run from here ---- #
     def run_jobs(self) -> bool:
         """Run the next due job from config `jobs:` (at most one per call, so routines and marches
@@ -604,38 +781,19 @@ class FarmBot:
         --no-pause: this bot is the only thing driving the game, so there's nothing to pause.
         Exit code 0 = done, JOB_NOTHING_TO_DO = nothing was due, anything else = failed (retried sooner)."""
         device = (self.cfg.get("truck_scout") or {}).get("device")
-        for name, j in (self.cfg.get("jobs") or {}).items():
-            if not j.get("enabled", True) or time.time() < self.routine_due.get(name, 0):
-                continue
+        jobs = (self.cfg.get("jobs") or {}).items()
+        # the one that's been due the longest goes first, so trucks, bounty sweeps and follow-ups
+        # take turns instead of the first job in the list hogging the game
+        for name, j in sorted(jobs, key=lambda kv: self.routine_due.get(kv[0], 0)):
+            if not j.get("enabled", True) or j.get("at") or time.time() < self.routine_due.get(name, 0):
+                continue                               # (jobs with at: run from run_scheduled)
             if j.get("device", device) not in (None, self.name, self.dev.serial):
                 continue
             max_min = float(j.get("max_minutes", 30))
             if self.scheduled_soon(max_min + 5):       # never run into a fixed-time routine (recall, shield)
                 continue
-            cmd = [sys.executable, str(ROOT / j["run"][0]), "--no-pause", *map(str, j["run"][1:])]
-            quiet = j.get("quiet")
-            (log.debug if quiet else log.info)("[%s] job: %s", self.name, name)
             t0 = time.time()
-            proc = subprocess.Popen(cmd, cwd=ROOT)
-            deadline, urgent = t0 + max_min * 60, False
-            while True:
-                try:
-                    rc = proc.wait(timeout=2)
-                    break
-                except subprocess.TimeoutExpired:
-                    urgent = pause_is_urgent()         # e.g. emergency-shield.sh: stop the job right now
-                    if not urgent and time.time() < deadline:
-                        continue
-                log.warning("[%s] job %s %s - stopping it", self.name, name,
-                            "interrupted by an urgent request" if urgent else f"is over its {max_min:.0f} min limit")
-                proc.send_signal(signal.SIGTERM)       # the tools go home and stop their capture on SIGTERM
-                try:
-                    proc.wait(timeout=90)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                    proc.wait()
-                rc = -1
-                break
+            rc, urgent = self._exec_job(name, j)
             if urgent:
                 self.set_due(name, j.get("retry_minutes", 15))
                 return True                            # hand the game over without touching it again
@@ -656,7 +814,10 @@ class FarmBot:
         """True if a fixed-time routine starts within the next `minutes` (keeps the screen free)."""
         now = sched_now(self.cfg)
         cur = now.weekday() * 1440 + now.hour * 60 + now.minute
-        for r in (self.cfg.get("routines") or {}).values():
+        fixed = list((self.cfg.get("routines") or {}).values()) + list((self.cfg.get("jobs") or {}).values())
+        for r in fixed:
+            if not r.get("enabled", True):
+                continue
             for spec in r.get("at") or []:
                 if 0 <= (_week_minute(spec) - cur) % 10080 <= minutes:
                     return True
@@ -669,7 +830,8 @@ class FarmBot:
         now = now or sched_now(self.cfg)
         cur = now.weekday() * 1440 + now.hour * 60 + now.minute
         ran = False
-        self.sched_done = getattr(self, "sched_done", set())
+        if not hasattr(self, "sched_done"):                    # remembered on disk: a restart mustn't redo them
+            self.sched_done = _load_sched_done()
         for name, r in (self.cfg.get("routines") or {}).items():
             if not r.get("enabled", True):
                 continue
@@ -690,9 +852,39 @@ class FarmBot:
                 self.reset()
                 if ok:
                     self.sched_done.add(key)
+                    _save_sched_done(self.sched_done)
                     log.info("[%s] scheduled routine %s done", self.name, name)
                 else:
                     log.warning("[%s] scheduled routine %s failed, retrying shortly", self.name, name)
+                ran = True
+        device = (self.cfg.get("truck_scout") or {}).get("device")
+        for name, j in (self.cfg.get("jobs") or {}).items():   # fixed-time jobs, e.g. the alliance census
+            if not j.get("enabled", True) or not j.get("at"):
+                continue
+            if j.get("device", device) not in (None, self.name, self.dev.serial):
+                continue
+            for spec in j["at"]:
+                start = _week_minute(spec)
+                window = int(j.get("at_window_minutes", 30))
+                if not (0 <= (cur - start) % 10080 < window):
+                    continue
+                key = (name, spec, (now - dt.timedelta(minutes=(cur - start) % 10080)).strftime("%Y-%m-%d %H:%M"))
+                if key in self.sched_done or time.time() < self.routine_due.get(name, 0):
+                    continue
+                t0 = time.time()
+                rc, urgent = self._exec_job(name, j)
+                ok = rc in (0, JOB_NOTHING_TO_DO)
+                if ok:
+                    self.sched_done.add(key)
+                    _save_sched_done(self.sched_done)
+                else:                                  # retry while the window is open
+                    self.routine_due[name] = time.time() + 60 * float(j.get("retry_minutes", 5))
+                log.info("[%s] scheduled job %s %s after %.0f min", self.name, name,
+                         "done" if ok else f"FAILED (exit {rc}), retrying shortly", (time.time() - t0) / 60)
+                if urgent:
+                    return True
+                self.dev.connect()
+                self.reset()
                 ran = True
         return ran
 
