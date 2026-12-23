@@ -13,7 +13,8 @@ bot is paused meanwhile and resumed at the end, also after Ctrl+C.
 
 If some were missed, just run it again: members read in the last 3 hours (--skip-hours) are skipped.
 Every score is kept in state/migration-scores.json, so a miss still shows the last one seen and its
-date. The list goes to results/migration-scores-<server>-<tag>-<date>.csv.
+date. Each run writes its own results/migration-scores-<server>-<tag>-<date>-<time>.csv, with a Change column
+(the score's change since that member's previous reading).
 """
 import argparse
 import csv
@@ -63,8 +64,13 @@ def save_store(scores, names):
     """Merge new scores into the saved ones (an older recording never replaces a newer score)."""
     store = load_store()
     for uid, (score, ts) in scores.items():
-        if uid in names and ts >= (store.get(uid) or {}).get("seen", 0):
-            store[uid] = {"name": names[uid], "score": score, "seen": ts}
+        old = store.get(uid) or {}
+        if uid in names and ts >= old.get("seen", 0):
+            # keep every change, so runs can be compared later ("did anyone's score move?")
+            hist = old.get("history") or ([[old["seen"], old["score"]]] if "score" in old else [])
+            if not hist or hist[-1][1] != score:
+                hist.append([ts, score])
+            store[uid] = {"name": names[uid], "score": score, "seen": ts, "history": hist[-60:]}
     STORE.parent.mkdir(exist_ok=True)
     tmp = STORE.with_suffix(".tmp")
     tmp.write_text(json.dumps(store, ensure_ascii=False, indent=1))
@@ -92,7 +98,11 @@ def report(a, members, store):
     rows = []
     for m in members:
         s = store.get(m.get("uid"))
+        hist = (s or {}).get("history") or []
+        change = s["score"] - hist[-2][1] if s and len(hist) >= 2 else ""
         rows.append({"Name": m.get("name"), "Migration Score": s["score"] if s else "",
+                     "Change": change,
+                     "Previous Seen": dt.datetime.fromtimestamp(hist[-2][0]).strftime("%Y-%m-%d %H:%M") if change != "" else "",
                      "Tier": tier(s["score"], a.tiers) if s else "", "Power": m.get("power"),
                      "Rank": f"R{m.get('rank')}", "HQ": m.get("mainCityLv"),
                      "Score Seen": dt.datetime.fromtimestamp(s["seen"]).strftime("%Y-%m-%d %H:%M") if s else "",
@@ -101,14 +111,19 @@ def report(a, members, store):
     print()
     for i, r in enumerate(rows, 1):
         sc = f"{r['Migration Score'] / 1e6:7.2f}M" if r["Tier"] else "       - "
-        print(f"{i:>3}. {sc}  {r['Tier']:<9} {r['Score Seen'][5:10]:<6} {r['Name']}")
+        ch = f"{r['Change'] / 1e6:+7.2f}M" if r["Change"] not in ("", 0) else "        "
+        print(f"{i:>3}. {sc} {ch}  {r['Tier']:<9} {r['Score Seen'][5:10]:<6} {r['Name']}")
     have = [r for r in rows if r["Tier"]]
     count = {t: sum(r["Tier"] == t for r in have) for t in ("Elite", "Advanced", "Medium", "Regular")}
     c = a.tiers
     print(f"\n{len(have)} of {len(rows)} members have a score.  " + "  ".join(f"{t}: {n}" for t, n in count.items()))
+    moved = [r for r in have if r["Change"] not in ("", 0)]
+    print(f"{len(moved)} score(s) changed since their previous reading" if any(r["Change"] != "" for r in have)
+          else "No earlier reading to compare with yet - the next run will show changes.")
     print(f"Cutoffs used: Medium {c[0]:g}M, Advanced {c[1]:g}M, Elite above {c[2]:g}M (change with --tiers)")
     RESULTS.mkdir(exist_ok=True)
-    out = RESULTS / f"migration-scores-{a.server}-{a.alliance}-{dt.date.today()}.csv"
+    # one file per run (date and time), so runs can be compared side by side
+    out = RESULTS / f"migration-scores-{a.server}-{a.alliance}-{dt.datetime.now():%Y-%m-%d-%H%M}.csv"
     with out.open("w", newline="", encoding="utf-8-sig") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0]))
         w.writeheader()
@@ -163,6 +178,10 @@ def sweep(a, cfg, ac):
         fresh = time.time() - a.skip_hours * 3600
         everyone = {m["uid"] for m in members if m.get("uid")}
         want = {u for u in everyone if (store.get(u) or {}).get("seen", 0) < fresh}
+        if a.only:                                     # just these members, always re-read
+            want = {m["uid"] for m in members if m.get("uid") and picked(m.get("name"), a.only)}
+            if not want:
+                sys.exit("None of " + ", ".join(a.only) + " is in the member list.")
         log.info("migration scores: %d members, %d to read", len(everyone), len(want))
         if want:
             keep_pause_fresh()
@@ -186,6 +205,11 @@ def sweep(a, cfg, ac):
     return members, store
 
 
+def picked(name, wanted):
+    n = "".join(ch for ch in str(name).lower() if ch.isalnum())
+    return any("".join(ch for ch in w.lower() if ch.isalnum()) in n for w in wanted)
+
+
 def main():
     cfg = load_cfg()
     ac = cfg.get("alliance_census") or {}
@@ -196,6 +220,7 @@ def main():
                    help=f"where Medium, Advanced and Elite start, in millions (default {TIERS})")
     p.add_argument("--skip-hours", type=float, default=3, help="don't re-read members read this recently (0 = everyone)")
     p.add_argument("--minutes", type=float, default=30, help="time limit for the sweep")
+    p.add_argument("--only", nargs="+", metavar="NAME", help="read just these members (part of a name is enough)")
     p.add_argument("-s", "--server", type=int, default=int(ac.get("server", 397)))
     p.add_argument("-a", "--alliance", default=ac.get("alliance", "ReD"))
     p.add_argument("-d", "--device")
@@ -215,6 +240,20 @@ def main():
         for item in gamecap.replay(a.pcap, a.port):
             lis.on_message(*item)
         store = save_store(lis.scores, {m["uid"]: m.get("name") for m in members if m.get("uid")})
+    if a.only:                                         # short answer: just the ones asked for
+        print()
+        for m in members:
+            if not picked(m.get("name"), a.only):
+                continue
+            r = store.get(m.get("uid"))
+            if not r:
+                print(f"  {m.get('name')}: no score read")
+                continue
+            hist = r.get("history") or []
+            ch = f"  ({(r['score'] - hist[-2][1]) / 1e6:+.2f}M since {dt.datetime.fromtimestamp(hist[-2][0]):%a %m-%d %H:%M})" if len(hist) >= 2 else ""
+            print(f"  {r['name']:<20} {r['score']:>13,}  = {r['score'] / 1e6:.2f}M  {tier(r['score'], a.tiers)}"
+                  f"  read {dt.datetime.fromtimestamp(r['seen']):%a %m-%d %H:%M}{ch}")
+        return
     report(a, members, store)
 
 

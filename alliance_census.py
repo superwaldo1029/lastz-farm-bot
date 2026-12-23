@@ -364,7 +364,9 @@ def profile_sweep(bot, lis, ac, want_uids, deadline):
                         for u in new_uids:
                             pr = lis.profiles.get(u) or {}
                             pw = pr.get("power") or 0
-                            say(mx, my, "OK  %-20s %6.1fM  %s" % (who(u), pw / 1e6,
+                            mig = pr.get("migratePower")
+                            say(mx, my, "OK  %-20s power %6.1fM  migration %s  %s" % (who(u), pw / 1e6,
+                                "%6.1fM" % (mig / 1e6) if mig else "    -  ",
                                 "<- one we needed" if u in want_uids else "(already had it)"))
                     elif r == "none":
                         say(mx, my, "--  Details opened, no new data (viewed recently, or slow)")
@@ -698,7 +700,9 @@ def manual_profiles(lis, members, want):
         for u in set(lis.profiles) - seen:
             pw = (lis.profiles[u].get("power") or 0) / 1e6
             tag = "<- got it" if u in missing else "(not one we needed)"
-            print(f"   OK  {names.get(u, u):<20} {pw:6.1f}M  {tag}")
+            mig = lis.profiles[u].get("migratePower")
+            mtxt = f"{mig / 1e6:6.1f}M" if mig else "    -  "
+            print(f"   OK  {names.get(u, u):<20} power {pw:6.1f}M  migration {mtxt}  {tag}")
         seen = set(lis.profiles)
         left = [u for u in missing if u not in lis.profiles]
         if not left:

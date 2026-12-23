@@ -90,7 +90,7 @@ exit_cancel_region: [0.50, 0.53, 0.86, 0.63]   # only look where Cancel sits (ri
 loading_template: loading_logo        # Last Z loading screen: wait, don't press back
 loading_wait_seconds: 240
 restart_game_if_stuck: true           # force-restart Last Z if recovery can't reach the map
-# game_package: com.example.lastz     # auto-detected; set it here only if restarts fail
+game_package: com.readygo.barrel.gp   # Last Z (fixed: auto-detect once picked the BlueStacks home screen)
 # no_march_template: no_free_march    # add once captured
 
 # --- The march flow (matches the real screens, wood captured 10/26) -----------
